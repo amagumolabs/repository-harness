@@ -96,7 +96,7 @@ impl CoreDistributionPort for EmbeddedCoreDistribution {
         add(
             &mut files,
             "docs/README.md",
-            include_bytes!("../../../../docs/README.md"),
+            include_bytes!("../../assets/docs/README.md"),
         )?;
         add(
             &mut files,

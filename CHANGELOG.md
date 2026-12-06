@@ -1,5 +1,17 @@
 # Changelog
 
+## 2026-12-06 - Amagumo Labs edition
+
+- Releases move to `amagumolabs/repository-harness`; the bootstrap, updater and
+  release URLs point there. History before this entry is the original project.
+- Includes the unreleased upstream change `485fd40` (workflow is consumer-owned,
+  every Harness skill is explicit-only).
+- The installed `docs/README.md` is a consumer map instead of the Harness source
+  map, and names where a repository declares its own task workflow.
+- The installed `AGENTS.md` block tells agents to follow a workflow the
+  repository names outside the block.
+- Harness core candidate: `harness-v0.2.0` (publication requires platform proof)
+
 ## 2026-08-13 - PR #66
 
 - fix(installer): reject unknown PowerShell parameters (@hoangnb24)

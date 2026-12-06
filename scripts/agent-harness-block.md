@@ -17,6 +17,8 @@ understanding, missing capabilities, authority, and trust.
   checks. Explain observed results and their limits.
 - Only invoke a Harness skill when the user explicitly requests it.
 
-Consumer repositories own their task workflow and planning. Harness provides
-context and optional tools, without a task database or orchestration lifecycle.
+Consumer repositories own their task workflow and planning. When this
+repository names a workflow outside this block, follow it for planned work.
+Harness provides context and optional tools, without a task database or
+orchestration lifecycle.
 <!-- HARNESS:END -->

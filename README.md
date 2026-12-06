@@ -1,5 +1,11 @@
 # repository-harness
 
+Amagumo Labs edition, maintained at
+[amagumolabs/repository-harness](https://github.com/amagumolabs/repository-harness).
+It continues the MIT-licensed original by Hoang Nguyen
+([hoangnb24/repository-harness](https://github.com/hoangnb24/repository-harness));
+releases from `harness-v0.2.0` on are published here.
+
 Turn a software repository into a legible, agent-ready workspace.
 
 `repository-harness` installs a small repository protocol and a safe updater.
@@ -61,14 +67,14 @@ The exact payload is declared in
 From a target repository:
 
 ```bash
-curl -fsSL "https://raw.githubusercontent.com/hoangnb24/repository-harness/main/scripts/install-harness.sh?$(date +%s)" |
+curl -fsSL "https://raw.githubusercontent.com/amagumolabs/repository-harness/main/scripts/install-harness.sh?$(date +%s)" |
   bash -s -- --yes
 ```
 
 On PowerShell:
 
 ```powershell
-& ([scriptblock]::Create((irm "https://raw.githubusercontent.com/hoangnb24/repository-harness/main/scripts/install-harness.ps1"))) -Yes
+& ([scriptblock]::Create((irm "https://raw.githubusercontent.com/amagumolabs/repository-harness/main/scripts/install-harness.ps1"))) -Yes
 ```
 
 Use `--merge` / `-Merge` to preserve existing files and add only missing
