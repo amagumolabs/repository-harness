@@ -132,6 +132,33 @@ def extract_machine_bundle(output: str) -> tuple[str, str]:
     return inner, expected_sha
 
 
+def select_machine_bundle(outputs: list[str]) -> tuple[str, str]:
+    """Pick the bundle from the bundle-bearing tool outputs of a transcript.
+
+    A producer may print its bundle and then read it back (`grep -n`,
+    `sed -n`, `head`), which repeats the begin marker in a later output that
+    is not a bundle. The last output that extracts as a complete bundle wins;
+    a later output is ignored only when every begin marker in it carries that
+    same digest. A later output with a different digest that does not extract
+    is a newer, broken bundle, and its error is reported.
+    """
+    require(outputs, "transcript contains no machine bundle")
+    last_error: CapsuleError | None = None
+    for index in range(len(outputs) - 1, -1, -1):
+        try:
+            message, bundle_sha = extract_machine_bundle(outputs[index])
+        except CapsuleError as exc:
+            if last_error is None:
+                last_error = exc
+            continue
+        for later in outputs[index + 1:]:
+            digests = set(BUNDLE_BEGIN_RE.findall(later))
+            if digests != {bundle_sha}:
+                raise last_error or CapsuleError("a later machine bundle could not be read")
+        return message, bundle_sha
+    raise last_error or CapsuleError("transcript contains no machine bundle")
+
+
 def extract_patch(message: str, hunk_id: str) -> str:
     begin = f"<!-- ONBOARDING_PATCH:{hunk_id}:BEGIN -->"
     end = f"<!-- ONBOARDING_PATCH:{hunk_id}:END -->"
@@ -822,7 +849,7 @@ def transcript_message(
                 machine_outputs.append((line_number, output_text))
     claude_outputs = claude_tool_outputs(raw)
     if not completed and not assistant_messages and claude_outputs:
-        message, bundle_sha = extract_machine_bundle(claude_outputs[-1])
+        message, bundle_sha = select_machine_bundle(claude_outputs)
         return message, actual_sha, bundle_sha, "claude_tool_output"
     if completed:
         last_complete_line, completed_message = completed[-1]
@@ -831,7 +858,7 @@ def transcript_message(
             if line_number < last_complete_line
         ]
         if eligible_bundles:
-            message, bundle_sha = extract_machine_bundle(eligible_bundles[-1])
+            message, bundle_sha = select_machine_bundle(eligible_bundles)
             return message, actual_sha, bundle_sha, "machine_tool_output"
         return completed_message, actual_sha, None, "completed_assistant_message"
     require(assistant_messages, "transcript contains no completed assistant message")
@@ -899,6 +926,20 @@ def self_test() -> None:
     extracted_bundle, extracted_bundle_sha = extract_machine_bundle(bundle_output)
     require(extracted_bundle == bundle_inner, "machine-bundle extraction changed bytes")
     require(extracted_bundle_sha == bundle_sha, "machine-bundle extraction changed digest")
+    numbered_echo = "\n".join(
+        f"{number}:{line}" for number, line in enumerate(bundle_output.splitlines(), 1)
+        if "ONBOARDING_EVIDENCE_BUNDLE_V2" in line
+    )
+    selected, selected_sha = select_machine_bundle([bundle_output, numbered_echo])
+    require(selected == bundle_inner and selected_sha == bundle_sha,
+            "a numbered read-back of the bundle displaced the bundle")
+    broken_newer = bundle_output.replace(bundle_sha, ones).replace(BUNDLE_END, "")
+    try:
+        select_machine_bundle([bundle_output, broken_newer])
+    except CapsuleError:
+        pass
+    else:
+        raise CapsuleError("a newer broken bundle was hidden by an older valid one")
 
     v2_original = b"one\ntwo\nthree\n"
     v2_patch = (
