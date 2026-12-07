@@ -865,6 +865,32 @@ def transcript_message(
     return assistant_messages[-1], actual_sha, None, "incomplete_assistant_fallback"
 
 
+def approved_hunks(capsule: dict[str, Any], message: str, approvals: list[str]) -> list[dict[str, Any]]:
+    """Resolve HUNK=PATCH_SHA256 approvals against a validated capsule."""
+    by_id = {hunk["id"]: hunk for hunk in capsule["hunks"]}
+    selected: list[dict[str, Any]] = []
+    seen: set[str] = set()
+    for approval in approvals:
+        hunk_id, separator, patch_sha = approval.partition("=")
+        require(separator == "=" and hunk_id and patch_sha, f"approval {approval!r} must be HUNK=PATCH_SHA256")
+        require(hunk_id not in seen, f"hunk {hunk_id} is approved twice")
+        seen.add(hunk_id)
+        require(hunk_id in by_id, f"approved hunk {hunk_id} is not in the bundle")
+        hunk = by_id[hunk_id]
+        require(hunk["patch_sha256"] == patch_sha,
+                f"hunk {hunk_id} patch SHA-256 is {hunk['patch_sha256']}, not the approved {patch_sha}")
+        before = hunk.get("destination_before_sha256", hunk.get("before_sha256"))
+        after = hunk.get("destination_after_sha256", hunk.get("after_sha256"))
+        selected.append({
+            "id": hunk_id,
+            "destination": hunk["destination"],
+            "destination_before_sha256": before,
+            "destination_after_sha256": after,
+            "patch": extract_patch(message, hunk_id),
+        })
+    return selected
+
+
 def self_test() -> None:
     zeros = "0" * 64
     ones = "1" * 64
@@ -906,6 +932,16 @@ def self_test() -> None:
     extracted, _ = extract_capsule(message)
     result = validate_capsule(extracted, message)
     require(result["hunk_count"] == 1, "self-test valid fixture failed")
+    approved = approved_hunks(extracted, message, [f"H1={patch_sha}"])
+    require(approved[0]["patch"] == patch and approved[0]["destination"] == "AGENTS.md",
+            "approved hunk extraction changed the patch")
+    for bad in ([f"H1={zeros}"], [f"H9={patch_sha}"], [f"H1={patch_sha}", f"H1={patch_sha}"]):
+        try:
+            approved_hunks(extracted, message, bad)
+        except CapsuleError:
+            pass
+        else:
+            raise CapsuleError(f"self-test accepted a wrong approval {bad}")
     extracted["hunks"][0]["patch_sha256"] = zeros
     try:
         validate_capsule(extracted, message)
@@ -969,6 +1005,12 @@ def main() -> int:
     parser.add_argument("--expected-transcript-sha256")
     parser.add_argument("--repository", type=Path)
     parser.add_argument("--self-test", action="store_true")
+    parser.add_argument("--expected-bundle-sha256",
+                        help="the bundle digest the owner approved")
+    parser.add_argument("--approve", action="append", default=[], metavar="HUNK=PATCH_SHA256",
+                        help="an approved hunk; repeat for each one")
+    parser.add_argument("--patch-only", action="store_true",
+                        help="with --approve, print only the approved patches, ready for git apply")
     args = parser.parse_args()
     try:
         if args.self_test:
@@ -1000,6 +1042,19 @@ def main() -> int:
         result["evidence_source"] = evidence_source
         if bundle_sha is not None:
             result["bundle_sha256"] = bundle_sha
+        if args.expected_bundle_sha256 is not None:
+            require(bundle_sha == args.expected_bundle_sha256,
+                    f"bundle SHA-256 mismatch: approved {args.expected_bundle_sha256}, found {bundle_sha}")
+        if args.approve:
+            require(args.expected_bundle_sha256 is not None,
+                    "--approve requires --expected-bundle-sha256")
+            approved = approved_hunks(capsule, message, args.approve)
+            if args.patch_only:
+                sys.stdout.write("".join(hunk["patch"] for hunk in approved))
+                return 0
+            result["approved"] = approved
+        elif args.patch_only:
+            raise CapsuleError("--patch-only requires --approve")
         print(json.dumps(result, sort_keys=True))
         return 0
     except (CapsuleError, OSError) as exc:

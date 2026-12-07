@@ -70,6 +70,7 @@ payloads=(
   .agents/skills/onboard-repository/references/evidence-capsule-v3.md
   .agents/skills/onboard-repository/scripts/emit_evidence_bundle.py
   .agents/skills/onboard-repository/scripts/render_patch.py
+  .agents/skills/onboard-repository/scripts/snapshot_boundary.py
   docs/WORKFLOW.md
   docs/README.md
   docs/patterns/encoding-invariants.md

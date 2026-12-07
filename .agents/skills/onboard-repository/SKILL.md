@@ -77,6 +77,29 @@ the uncommitted content or fails the skill pin. Other dirt is preserved and
 recorded as usual. A docs root without version control is pinned by content
 hash and has no such stop.
 
+Capture the four boundary observations with one read-only call, right after
+reading the instructions and ignore rules and before deeper inspection:
+
+```text
+python3 -I .agents/skills/onboard-repository/scripts/snapshot_boundary.py \
+  --root DOCS=<docs root> [--root <CODE>=<code root> ...] \
+  [--temp <a temporary directory this session could write to> \
+   --temp-ignore <subdirectory the agent runtime itself writes, such as tasks>]
+```
+
+It prints one compact JSON observation: per root, the Git state with the
+content of tracked changes and untracked files, a content-sensitive per-file
+inventory of every ignored path, processes naming a root, Docker containers
+when Docker is installed, and the listed temporary directories. Keep that line
+in the conversation; do not write it to a file. At the end of the pass, rerun
+the same command with `--initial '<that JSON>'`: it prints the four boundary
+rows (`B1` to `B4`) ready for the emitter spec, naming what changed. Add notes
+for anything the script cannot see, such as a runtime manager other than
+Docker, and turn its row into **Unknown** when that manager is relevant. Do not
+replace the script with hand-written hashing commands. Secret-named files are
+compared by size and modification time only, without reading them, so their
+presence keeps `B2` **Unknown**; report that and do not probe them further.
+
 When `.harness-core/manifest.json` exists and an installed managed file
 conflicts with `.harness-core/base/<path>`, treat the installed file as active
 instructions for the current run. For a correction proposal, verify the base
@@ -367,7 +390,8 @@ generated architecture unless the observed failure requires them.
 ### 5. Emit a machine-authenticated evidence bundle
 
 Read `references/evidence-capsule-v2.md` completely before constructing the
-capsule. Follow its exact field names, vocabularies, and hash definitions.
+capsule (`evidence-capsule-v1.md` is only for auditing old bundles; do not read
+it). Follow its exact field names, vocabularies, and hash definitions.
 When docs and code do not share one Git repository (a `## Layout` section, a
 code root outside the docs root's Git, or a docs root without version
 control), also read `references/evidence-capsule-v3.md` and emit v3: it adds
@@ -471,7 +495,10 @@ End the first pass with:
 - final Git status/diff comparison;
 - pre/post ignored-state and runtime-ownership comparison where relevant,
   explicitly marking any missed or unobservable baseline **Unknown**;
-- the exact patch wording that must be approved for any change.
+- the exact patch wording that must be approved for any change;
+- a ready apply prompt for a new session, in this form:
+  `/onboard-repository apply bundle <bundle sha256> H1=<patch sha256> ...`.
+  The owner keeps only the hunks they approve.
 
 The gate passes only when repository authority was read, the complete path table
 contains every required field, every patch sentence passes clause-level
@@ -502,26 +529,49 @@ and treat the pass as failed. Do not repair or erase user-owned changes.
 
 ## Later Pass: Apply Approved Items
 
-Apply only when the user approves the exact displayed patch wording.
+Apply only when the user approves the exact displayed patch wording: the bundle
+digest and, for each approved hunk, its ID and patch digest.
 
-1. Re-read applicable instructions and capture current Git state.
-2. Recheck target-file hashes and recompute the proposal if they changed.
-3. For normative product claims, require existing authority or an explicit user
-   decision. For current operational mechanics, require direct observed
-   evidence, preserve the evidence classification, and phrase them as current
-   behavior. Keep unknowns explicit.
-4. For verified managed-file drift, replace only approved managed-marker
-   content and preserve consumer-owned content outside the markers.
-5. Edit only the approved agent-facing documentation or knowledge files.
-6. Match existing repository structure and terminology; keep the patch small.
-7. Run relevant documentation checks and any repository-prescribed validation.
-8. Inspect the complete diff for invented policy or unrelated changes.
-9. Rerun this skill's inspection logic. It must not propose duplicate content.
-10. Produce a documentation-only replay patch that can be applied to the
-    baseline commit without carrying this skill or other experimental files.
-11. Report changed files, validation evidence, remaining gaps, and the frozen
-    prompt for a separate fresh-agent replay.
-12. Propose one documentation-only commit of the applied change in the docs
+Run the apply pass in a new session, not by resuming the first pass: the
+first-pass context is large and every apply step would reload it. The bundle
+in the first-pass transcript carries everything this pass needs, and a lighter
+model is enough.
+
+1. Re-read applicable instructions and capture the docs root's Git state. Stop
+   if a destination has uncommitted changes.
+2. Find the first-pass transcript: the session file that holds the bundle's
+   begin marker `ONBOARDING_EVIDENCE_BUNDLE_V2:BEGIN sha256=<bundle sha256>`.
+   For Claude Code search `${CLAUDE_CONFIG_DIR:-$HOME/.claude}/projects/`,
+   for Codex `~/.codex/sessions/`, with `grep -rlF`. When none or several
+   different sessions hold it, ask the owner for the path.
+3. Authenticate and extract in one step:
+
+   ```text
+   python3 -I .agents/skills/audit-onboarding-proposal/scripts/validate_evidence_capsule.py \
+     --transcript <first-pass transcript> --repository <docs root> \
+     --expected-bundle-sha256 <bundle sha256> \
+     --approve H1=<patch sha256> [--approve H2=<patch sha256> ...]
+   ```
+
+   It must print `"valid": true`; it rechecks every pinned source, the producer
+   skill and each patch, and lists each approved hunk with its destination and
+   before and after hashes. Stop on any error.
+4. Check that each destination's current SHA-256 equals its before hash. When it
+   does not, stop: the proposal must be recomputed by a new first pass.
+5. Apply the patches with the same command plus `--patch-only`, piped to
+   `git -C <docs root> apply --check` and then to `git -C <docs root> apply`.
+   Never retype a patch.
+6. Check that each destination's SHA-256 now equals its after hash, and that
+   `git status` shows no other change in the docs root and none in a code root.
+7. For verified managed-file drift, confirm that only managed-marker content
+   changed and consumer-owned content outside the markers is preserved.
+8. Run relevant documentation checks and any repository-prescribed validation.
+9. Read only the changed sections and search the docs root for statements they
+   now contradict or duplicate. Report what you find as candidates for a new
+   first pass; do not rerun the whole inspection and do not fix them here.
+10. Report changed files, the hash checks, validation evidence, remaining gaps,
+    and a frozen prompt for a separate fresh-agent replay.
+11. Propose one documentation-only commit of the applied change in the docs
     root: list the exact paths and give the commit message. Commit only on the
     owner's explicit yes, and never in a code root. Say that the next
     onboarding pass stops until this change is committed or discarded.

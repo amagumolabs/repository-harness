@@ -117,6 +117,13 @@ impl CoreDistributionPort for EmbeddedCoreDistribution {
         )?;
         add(
             &mut files,
+            ".agents/skills/onboard-repository/scripts/snapshot_boundary.py",
+            include_bytes!(
+                "../../../../.agents/skills/onboard-repository/scripts/snapshot_boundary.py"
+            ),
+        )?;
+        add(
+            &mut files,
             "docs/WORKFLOW.md",
             include_bytes!("../../../../docs/WORKFLOW.md"),
         )?;
