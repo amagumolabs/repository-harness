@@ -416,6 +416,10 @@ class WrapperLayoutEvidenceTests(unittest.TestCase):
         self.commit_docs()
         self.assertIn("must be pinned to a revision", self.emit(self.spec(None), expected=1).stderr)
 
+    def test_emitter_runs_in_isolated_mode(self):
+        result = self.run_command([sys.executable, "-I", self.emitter, "--self-test"])
+        self.assertIn('"self_test": "passed"', result.stdout)
+
     def test_code_evidence_is_read_from_the_pinned_revision(self):
         bundle = self.emit(self.spec(None)).stdout
         (self.code / "src/status.sh").write_text("uncommitted edit\n")

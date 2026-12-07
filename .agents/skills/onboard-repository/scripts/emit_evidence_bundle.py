@@ -13,7 +13,9 @@ from typing import Any, Callable
 
 # Keep the read-only command from creating a render_patch bytecode cache.
 sys.dont_write_bytecode = True
-from render_patch import RenderError, render_patch, sha256_bytes
+# `python3 -I` drops the script's directory from the import path; add it back.
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+from render_patch import RenderError, render_patch, sha256_bytes  # noqa: E402
 
 
 SCHEMA = "onboarding-evidence-capsule/v2"
