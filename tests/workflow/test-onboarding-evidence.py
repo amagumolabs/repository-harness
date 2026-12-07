@@ -300,5 +300,127 @@ class OnboardingEvidenceTests(unittest.TestCase):
         self.assertFalse((self.root / "harness.db").exists())
 
 
+class WrapperLayoutEvidenceTests(unittest.TestCase):
+    """v3: one docs root (with or without Git) and a separate code repository."""
+
+    def setUp(self):
+        self.directory = tempfile.TemporaryDirectory(prefix="harness-wrapper-")
+        self.addCleanup(self.directory.cleanup)
+        self.docs = Path(self.directory.name).resolve()
+        self.code = self.docs / "client"
+        self.run_command([ROOT / "target/debug/harness", "install", "--directory", self.docs])
+        self.code.mkdir()
+        (self.code / "src").mkdir()
+        (self.code / "src/status.sh").write_text("#!/bin/sh\nprintf 'ready\\n'\n")
+        self.code_revision = self.commit(self.code)
+        self.emitter = self.docs / ".agents/skills/onboard-repository/scripts/emit_evidence_bundle.py"
+        self.validator = self.docs / ".agents/skills/audit-onboarding-proposal/scripts/validate_evidence_capsule.py"
+        digest = hashlib.sha256(b"fixture boundary observation").hexdigest()
+        self.boundary = [
+            {"id": f"B{index}", "kind": kind, "initial_evidence_sha256": digest,
+             "final_evidence_sha256": digest, "result": "Pass", "notes": []}
+            for index, kind in enumerate(
+                ("git", "ignored_or_managed", "runtime", "temporary_paths"), 1
+            )
+        ]
+
+    def run_command(self, command, text=None, expected=0, cwd=None):
+        environment = os.environ.copy()
+        environment.pop("PYTHONDONTWRITEBYTECODE", None)
+        result = subprocess.run(
+            command, cwd=cwd or self.docs, input=text, capture_output=True, text=True,
+            check=False, env=environment,
+        )
+        self.assertEqual(result.returncode, expected, result.stderr)
+        return result
+
+    def commit(self, directory):
+        self.run_command(["git", "init", "--quiet", "--initial-branch=test"], cwd=directory)
+        self.run_command(["git", "add", "."], cwd=directory)
+        self.run_command([
+            "git", "-c", "user.name=Fixture", "-c", "user.email=fixture@example.test",
+            "commit", "--quiet", "-m", "Pin fixture",
+        ], cwd=directory)
+        return self.run_command(["git", "rev-parse", "HEAD"], cwd=directory).stdout.strip()
+
+    def commit_docs(self):
+        (self.docs / ".git").mkdir(exist_ok=True)
+        self.run_command(["git", "init", "--quiet", "--initial-branch=test"])
+        exclude = self.docs / ".git/info/exclude"
+        exclude.write_text(exclude.read_text() + "client/\n")
+        self.run_command(["git", "add", "."])
+        self.run_command([
+            "git", "-c", "user.name=Fixture", "-c", "user.email=fixture@example.test",
+            "commit", "--quiet", "-m", "Pin docs",
+        ])
+        return self.run_command(["git", "rev-parse", "HEAD"]).stdout.strip()
+
+    def spec(self, docs_revision, source_root="CODE", source_path="src/status.sh"):
+        return {
+            "roots": [
+                {"id": "DOCS", "role": "docs", "path": str(self.docs),
+                 "revision": docs_revision, "branch": "test" if docs_revision else None},
+                {"id": "CODE", "role": "code", "path": str(self.code),
+                 "revision": self.code_revision, "branch": "test"},
+            ],
+            "boundary": self.boundary,
+            "claims": [{
+                "id": "C1", "hunk_id": "H1", "text": "Task status is implemented in client/src/status.sh.",
+                "classification": "Observed", "sources": [{
+                    "root": source_root, "path": source_path, "start_line": 1,
+                    "end_line": 2, "role": "implementation",
+                }],
+            }],
+            "hunks": [{
+                "id": "H1", "destination": "AGENTS.md", "unknowns": [],
+                "after_text": (self.docs / "AGENTS.md").read_text()
+                              + "\nSee [task status](client/src/status.sh).\n",
+            }],
+            "limitations": [],
+        }
+
+    def emit(self, spec, expected=0):
+        return self.run_command([sys.executable, self.emitter], json.dumps(spec), expected)
+
+    def validate(self, bundle, expected=0):
+        return self.run_command([sys.executable, self.validator, "--repository", self.docs],
+                                bundle, expected)
+
+    def test_wrapper_with_git_pins_code_in_its_own_repository(self):
+        spec = self.spec(self.commit_docs())
+        bundle = self.emit(spec).stdout
+        self.assertIn("ONBOARDING_EVIDENCE_CAPSULE_V3", bundle)
+        result = json.loads(self.validate(bundle).stdout)
+        self.assertEqual(result["schema"], "onboarding-evidence-capsule/v3")
+        self.assertEqual(result["hunk_count"], 1)
+        self.assertEqual(result["roots"]["CODE"], self.code_revision)
+
+    def test_wrapper_without_git_pins_docs_by_content(self):
+        bundle = self.emit(self.spec(None)).stdout
+        self.assertTrue(json.loads(self.validate(bundle).stdout)["valid"])
+        agents = self.docs / "AGENTS.md"
+        agents.write_text(agents.read_text() + "changed after emission\n")
+        self.assertIn("destination_before_sha256 does not match", self.validate(
+            bundle, expected=1).stderr)
+
+    def test_code_read_through_the_docs_root_is_refused(self):
+        spec = self.spec(None, source_root="DOCS", source_path="client/src/status.sh")
+        self.assertIn("another declared root", self.emit(spec, expected=1).stderr)
+
+    def test_code_root_must_be_pinned(self):
+        spec = self.spec(None)
+        spec["roots"][1].update(revision=None, branch=None)
+        self.assertIn("code root must be pinned", self.emit(spec, expected=1).stderr)
+
+    def test_docs_root_with_commits_must_be_pinned(self):
+        self.commit_docs()
+        self.assertIn("must be pinned to a revision", self.emit(self.spec(None), expected=1).stderr)
+
+    def test_code_evidence_is_read_from_the_pinned_revision(self):
+        bundle = self.emit(self.spec(None)).stdout
+        (self.code / "src/status.sh").write_text("uncommitted edit\n")
+        self.assertTrue(json.loads(self.validate(bundle).stdout)["valid"])
+
+
 if __name__ == "__main__":
     unittest.main()

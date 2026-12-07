@@ -78,6 +78,13 @@ impl CoreDistributionPort for EmbeddedCoreDistribution {
         )?;
         add(
             &mut files,
+            ".agents/skills/onboard-repository/references/evidence-capsule-v3.md",
+            include_bytes!(
+                "../../../../.agents/skills/onboard-repository/references/evidence-capsule-v3.md"
+            ),
+        )?;
+        add(
+            &mut files,
             ".agents/skills/onboard-repository/scripts/emit_evidence_bundle.py",
             include_bytes!(
                 "../../../../.agents/skills/onboard-repository/scripts/emit_evidence_bundle.py"

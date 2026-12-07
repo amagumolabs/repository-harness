@@ -22,6 +22,7 @@ from typing import Any
 
 SCHEMA_V1 = "onboarding-evidence-capsule/v1"
 SCHEMA_V2 = "onboarding-evidence-capsule/v2"
+SCHEMA_V3 = "onboarding-evidence-capsule/v3"
 CAPSULE_MARKERS = {
     SCHEMA_V1: (
         "<!-- ONBOARDING_EVIDENCE_CAPSULE_V1:BEGIN -->",
@@ -31,7 +32,12 @@ CAPSULE_MARKERS = {
         "<!-- ONBOARDING_EVIDENCE_CAPSULE_V2:BEGIN -->",
         "<!-- ONBOARDING_EVIDENCE_CAPSULE_V2:END -->",
     ),
+    SCHEMA_V3: (
+        "<!-- ONBOARDING_EVIDENCE_CAPSULE_V3:BEGIN -->",
+        "<!-- ONBOARDING_EVIDENCE_CAPSULE_V3:END -->",
+    ),
 }
+ROOT_ROLES = {"docs", "code"}
 BUNDLE_BEGIN_RE = re.compile(
     r"<!-- ONBOARDING_EVIDENCE_BUNDLE_V2:BEGIN sha256=([0-9a-f]{64}) -->"
 )
@@ -241,11 +247,50 @@ def apply_unified_diff(original: bytes, patch: str, destination: str, context: s
     return "".join(output).encode("utf-8")
 
 
+def check_boundary(boundary: Any) -> None:
+    require(isinstance(boundary, list) and boundary, "boundary must be a non-empty array")
+    boundary_ids: set[str] = set()
+    covered_kinds: set[str] = set()
+    for index, entry in enumerate(boundary):
+        context = f"boundary[{index}]"
+        require(isinstance(entry, dict), f"{context}: expected object")
+        require_exact_keys(
+            entry,
+            {"id", "kind", "initial_evidence_sha256", "final_evidence_sha256", "result", "notes"},
+            context,
+        )
+        require(isinstance(entry["id"], str) and ID_RE.fullmatch(entry["id"]) is not None,
+                f"{context}.id: invalid identifier")
+        require(entry["id"] not in boundary_ids, f"{context}.id: duplicate")
+        boundary_ids.add(entry["id"])
+        require(entry["kind"] in BOUNDARY_KINDS, f"{context}.kind: unsupported value")
+        covered_kinds.add(entry["kind"])
+        require(entry["result"] in BOUNDARY_RESULTS, f"{context}.result: unsupported value")
+        require_sha(entry["initial_evidence_sha256"], f"{context}.initial_evidence_sha256", nullable=True)
+        require_sha(entry["final_evidence_sha256"], f"{context}.final_evidence_sha256", nullable=True)
+        require(isinstance(entry["notes"], list) and all(isinstance(item, str) for item in entry["notes"]),
+                f"{context}.notes: expected string array")
+        if entry["result"] == "Pass":
+            require(entry["initial_evidence_sha256"] is not None,
+                    f"{context}: Pass requires initial evidence")
+            require(entry["initial_evidence_sha256"] == entry["final_evidence_sha256"],
+                    f"{context}: Pass requires equal initial/final evidence hashes")
+        if entry["result"] == "Fail":
+            require(entry["initial_evidence_sha256"] is not None and entry["final_evidence_sha256"] is not None,
+                    f"{context}: Fail requires both evidence hashes")
+            require(entry["initial_evidence_sha256"] != entry["final_evidence_sha256"],
+                    f"{context}: Fail requires different initial/final evidence hashes")
+    require(covered_kinds == BOUNDARY_KINDS,
+            "boundary must cover git, ignored_or_managed, runtime, and temporary_paths")
+
+
 def validate_capsule(
     capsule: dict[str, Any],
     message: str,
     repository: Path | None = None,
 ) -> dict[str, Any]:
+    if capsule.get("schema") == SCHEMA_V3:
+        return validate_capsule_v3(capsule, message, repository)
     require_exact_keys(
         capsule,
         {"schema", "tested_repository", "producer_skill", "boundary", "claims", "hunks", "limitations"},
@@ -301,44 +346,11 @@ def validate_capsule(
         )
 
     boundary = capsule["boundary"]
-    require(isinstance(boundary, list) and boundary, "boundary must be a non-empty array")
-    boundary_ids: set[str] = set()
-    covered_kinds: set[str] = set()
-    for index, entry in enumerate(boundary):
-        context = f"boundary[{index}]"
-        require(isinstance(entry, dict), f"{context}: expected object")
-        require_exact_keys(
-            entry,
-            {"id", "kind", "initial_evidence_sha256", "final_evidence_sha256", "result", "notes"},
-            context,
-        )
-        require(isinstance(entry["id"], str) and ID_RE.fullmatch(entry["id"]) is not None,
-                f"{context}.id: invalid identifier")
-        require(entry["id"] not in boundary_ids, f"{context}.id: duplicate")
-        boundary_ids.add(entry["id"])
-        require(entry["kind"] in BOUNDARY_KINDS, f"{context}.kind: unsupported value")
-        covered_kinds.add(entry["kind"])
-        require(entry["result"] in BOUNDARY_RESULTS, f"{context}.result: unsupported value")
-        require_sha(entry["initial_evidence_sha256"], f"{context}.initial_evidence_sha256", nullable=True)
-        require_sha(entry["final_evidence_sha256"], f"{context}.final_evidence_sha256", nullable=True)
-        require(isinstance(entry["notes"], list) and all(isinstance(item, str) for item in entry["notes"]),
-                f"{context}.notes: expected string array")
-        if entry["result"] == "Pass":
-            require(entry["initial_evidence_sha256"] is not None,
-                    f"{context}: Pass requires initial evidence")
-            require(entry["initial_evidence_sha256"] == entry["final_evidence_sha256"],
-                    f"{context}: Pass requires equal initial/final evidence hashes")
-        if entry["result"] == "Fail":
-            require(entry["initial_evidence_sha256"] is not None and entry["final_evidence_sha256"] is not None,
-                    f"{context}: Fail requires both evidence hashes")
-            require(entry["initial_evidence_sha256"] != entry["final_evidence_sha256"],
-                    f"{context}: Fail requires different initial/final evidence hashes")
-    require(covered_kinds == BOUNDARY_KINDS,
-            "boundary must cover git, ignored_or_managed, runtime, and temporary_paths")
+    check_boundary(boundary)
 
     claims = capsule["claims"]
     require(isinstance(claims, list), "claims must be an array")
-    require(claims or schema == SCHEMA_V2, "v1 claims must be a non-empty array")
+    require(claims or schema != SCHEMA_V1, "v1 claims must be a non-empty array")
     claim_by_id: dict[str, dict[str, Any]] = {}
     for index, claim in enumerate(claims):
         context = f"claims[{index}]"
@@ -394,7 +406,7 @@ def validate_capsule(
 
     hunks = capsule["hunks"]
     require(isinstance(hunks, list), "hunks must be an array")
-    require(hunks or schema == SCHEMA_V2, "v1 hunks must be a non-empty array")
+    require(hunks or schema != SCHEMA_V1, "v1 hunks must be a non-empty array")
     if not hunks:
         require("<!-- ONBOARDING_PATCH:" not in message,
                 "no-backfill capsule must not contain patch markers")
@@ -487,6 +499,228 @@ def validate_capsule(
         "schema": schema,
         "tested_revision": tested["revision"],
         "boundary_count": len(boundary),
+        "claim_count": len(claims),
+        "hunk_count": len(hunks),
+        "patch_sha256": patch_hashes,
+    }
+
+
+def git_toplevel(path: Path) -> Path | None:
+    result = subprocess.run(
+        ["git", "-C", str(path), "rev-parse", "--show-toplevel"],
+        check=False, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True,
+    )
+    return Path(result.stdout.strip()).resolve() if result.returncode == 0 else None
+
+
+def git_has_head(path: Path) -> bool:
+    result = subprocess.run(
+        ["git", "-C", str(path), "rev-parse", "--verify", "--quiet", "HEAD"],
+        check=False, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
+    )
+    return result.returncode == 0
+
+
+def working_tree_file(root: Path, path: str, context: str) -> bytes:
+    resolved_root = root.resolve()
+    target = (resolved_root / path).resolve()
+    require(resolved_root in target.parents, f"{context}: resolves outside its root")
+    require(target.is_file(), f"{context}: missing file in a root without version control")
+    return target.read_bytes()
+
+
+def check_roots(roots: Any) -> dict[str, dict[str, Any]]:
+    require(isinstance(roots, list) and roots, "roots must be a non-empty array")
+    by_id: dict[str, dict[str, Any]] = {}
+    paths: set[str] = set()
+    for index, root in enumerate(roots):
+        context = f"roots[{index}]"
+        require(isinstance(root, dict), f"{context}: expected object")
+        require_exact_keys(root, {"id", "role", "path", "revision", "branch"}, context)
+        require(isinstance(root["id"], str) and ID_RE.fullmatch(root["id"]) is not None,
+                f"{context}.id: invalid identifier")
+        require(root["id"] not in by_id, f"{context}.id: duplicate")
+        by_id[root["id"]] = root
+        require(root["role"] in ROOT_ROLES, f"{context}.role: must be docs or code")
+        require(isinstance(root["path"], str) and root["path"].startswith("/"),
+                f"{context}.path: must be absolute")
+        require(".." not in PurePosixPath(root["path"]).parts, f"{context}.path: must not traverse parents")
+        require(root["path"] not in paths, f"{context}.path: duplicate")
+        paths.add(root["path"])
+        if root["revision"] is None:
+            require(root["role"] == "docs", f"{context}: a code root must be pinned to a Git revision")
+            require(root["branch"] is None, f"{context}: a root without a revision has no branch")
+        else:
+            require(isinstance(root["revision"], str) and REVISION_RE.fullmatch(root["revision"]) is not None,
+                    f"{context}.revision: expected a lowercase 40-character Git revision or null")
+            require(isinstance(root["branch"], str) and root["branch"] != "",
+                    f"{context}.branch: must be non-empty")
+        path = Path(root["path"])
+        require(path.is_dir(), f"{context}: root directory does not exist")
+        if root["revision"] is None:
+            require(git_toplevel(path) != path.resolve() or not git_has_head(path),
+                    f"{context}: a Git worktree with commits must be pinned to a revision")
+        else:
+            require(git_toplevel(path) == path.resolve(), f"{context}: path must be a Git worktree root")
+    require(sum(root["role"] == "docs" for root in roots) == 1,
+            "roots must declare exactly one docs root")
+    return by_id
+
+
+def nested_prefixes(roots: list[dict[str, Any]], root: dict[str, Any]) -> list[tuple[str, ...]]:
+    base = PurePosixPath(root["path"])
+    prefixes = []
+    for other in roots:
+        candidate = PurePosixPath(other["path"])
+        if other is not root and candidate != base and base in candidate.parents:
+            prefixes.append(candidate.relative_to(base).parts)
+    return prefixes
+
+
+def require_inside_root(path: str, prefixes: list[tuple[str, ...]], context: str) -> None:
+    parts = PurePosixPath(path).parts
+    for prefix in prefixes:
+        require(parts[:len(prefix)] != prefix,
+                f"{context}: path lies inside another declared root")
+
+
+def validate_capsule_v3(
+    capsule: dict[str, Any],
+    message: str,
+    repository: Path | None = None,
+) -> dict[str, Any]:
+    require_exact_keys(
+        capsule,
+        {"schema", "roots", "producer_skill", "boundary", "claims", "hunks", "limitations"},
+        "capsule",
+    )
+    by_id = check_roots(capsule["roots"])
+    roots = list(by_id.values())
+    docs = next(root for root in roots if root["role"] == "docs")
+    if repository is not None:
+        require(repository.resolve() == Path(docs["path"]).resolve(),
+                "--repository must match the docs root")
+    prefixes = {root["id"]: nested_prefixes(roots, root) for root in roots}
+
+    def read(root: dict[str, Any], revision: str | None, path: str, context: str) -> bytes:
+        require_inside_root(path, prefixes[root["id"]], context)
+        if root["revision"] is None:
+            require(revision is None, f"{context}: a root without version control takes no revision")
+            return working_tree_file(Path(root["path"]), path, context)
+        require(isinstance(revision, str) and REVISION_RE.fullmatch(revision) is not None,
+                f"{context}.revision: invalid Git revision")
+        return git_blob(Path(root["path"]), revision, path, context)
+
+    producer = capsule["producer_skill"]
+    require(isinstance(producer, dict), "producer_skill must be an object")
+    require_exact_keys(producer, {"root", "path", "sha256"}, "producer_skill")
+    require(producer["root"] == docs["id"], "producer_skill.root must be the docs root")
+    require_relative_path(producer["path"], "producer_skill.path")
+    require_sha(producer["sha256"], "producer_skill.sha256")
+    require(
+        sha256_bytes(read(docs, docs["revision"], producer["path"], "producer_skill")) == producer["sha256"],
+        "producer_skill.sha256 does not match the pinned docs-root file",
+    )
+
+    check_boundary(capsule["boundary"])
+
+    claims = capsule["claims"]
+    require(isinstance(claims, list), "claims must be an array")
+    claim_by_id: dict[str, dict[str, Any]] = {}
+    for index, claim in enumerate(claims):
+        context = f"claims[{index}]"
+        require(isinstance(claim, dict), f"{context}: expected object")
+        require_exact_keys(claim, {"id", "hunk_id", "text", "classification", "sources"}, context)
+        require(isinstance(claim["id"], str) and ID_RE.fullmatch(claim["id"]) is not None,
+                f"{context}.id: invalid identifier")
+        require(claim["id"] not in claim_by_id, f"{context}.id: duplicate")
+        claim_by_id[claim["id"]] = claim
+        require(isinstance(claim["hunk_id"], str) and ID_RE.fullmatch(claim["hunk_id"]) is not None,
+                f"{context}.hunk_id: invalid identifier")
+        require(isinstance(claim["text"], str) and claim["text"].strip() == claim["text"] and claim["text"] != "",
+                f"{context}.text: expected trimmed atomic clause")
+        require("\n" not in claim["text"], f"{context}.text: atomic clauses must be one line")
+        require(claim["classification"] in CLASSIFICATIONS,
+                f"{context}.classification: patch claims must be Authoritative, Observed, or Derived")
+        sources = claim["sources"]
+        require(isinstance(sources, list) and sources, f"{context}.sources: expected non-empty array")
+        for source_index, source in enumerate(sources):
+            source_context = f"{context}.sources[{source_index}]"
+            require(isinstance(source, dict), f"{source_context}: expected object")
+            require_exact_keys(
+                source,
+                {"root", "revision", "path", "start_line", "end_line", "content_sha256", "role"},
+                source_context,
+            )
+            require(source["root"] in by_id, f"{source_context}.root: not a declared root")
+            require_relative_path(source["path"], f"{source_context}.path")
+            require(isinstance(source["start_line"], int) and source["start_line"] > 0,
+                    f"{source_context}.start_line: expected positive integer")
+            require(isinstance(source["end_line"], int) and source["end_line"] >= source["start_line"],
+                    f"{source_context}.end_line: expected integer at or after start_line")
+            require_sha(source["content_sha256"], f"{source_context}.content_sha256")
+            require(source["role"] in SOURCE_ROLES, f"{source_context}.role: unsupported value")
+            blob = read(by_id[source["root"]], source["revision"], source["path"], source_context)
+            actual = source_range(blob, source["start_line"], source["end_line"], source_context)
+            require(sha256_bytes(actual) == source["content_sha256"],
+                    f"{source_context}.content_sha256 does not match pinned source bytes")
+
+    hunks = capsule["hunks"]
+    require(isinstance(hunks, list), "hunks must be an array")
+    if not hunks:
+        require("<!-- ONBOARDING_PATCH:" not in message,
+                "no-backfill capsule must not contain patch markers")
+    hunk_ids: set[str] = set()
+    referenced_claims: list[str] = []
+    patch_hashes: dict[str, str] = {}
+    for index, hunk in enumerate(hunks):
+        context = f"hunks[{index}]"
+        require(isinstance(hunk, dict), f"{context}: expected object")
+        require_exact_keys(hunk, {"id", "destination", "destination_before_sha256",
+                                  "destination_after_sha256", "patch_sha256", "claim_ids",
+                                  "unknowns"}, context)
+        hunk_id = hunk["id"]
+        require(isinstance(hunk_id, str) and ID_RE.fullmatch(hunk_id) is not None,
+                f"{context}.id: invalid identifier")
+        require(hunk_id not in hunk_ids, f"{context}.id: duplicate")
+        hunk_ids.add(hunk_id)
+        require_relative_path(hunk["destination"], f"{context}.destination")
+        for field in ("destination_before_sha256", "destination_after_sha256", "patch_sha256"):
+            require_sha(hunk[field], f"{context}.{field}")
+        require(isinstance(hunk["claim_ids"], list) and hunk["claim_ids"],
+                f"{context}.claim_ids: expected non-empty array")
+        require(len(hunk["claim_ids"]) == len(set(hunk["claim_ids"])),
+                f"{context}.claim_ids: duplicates are not allowed")
+        for claim_id in hunk["claim_ids"]:
+            require(claim_id in claim_by_id, f"{context}.claim_ids: unknown claim {claim_id}")
+            require(claim_by_id[claim_id]["hunk_id"] == hunk_id,
+                    f"{context}.claim_ids: {claim_id} belongs to another hunk")
+            referenced_claims.append(claim_id)
+        require(isinstance(hunk["unknowns"], list) and all(isinstance(item, str) for item in hunk["unknowns"]),
+                f"{context}.unknowns: expected string array")
+        patch = extract_patch(message, hunk_id)
+        actual_patch_sha = sha256_bytes(patch.encode("utf-8"))
+        require(actual_patch_sha == hunk["patch_sha256"],
+                f"{context}.patch_sha256: displayed patch hashes to {actual_patch_sha}")
+        before = read(docs, docs["revision"], hunk["destination"], context)
+        require(sha256_bytes(before) == hunk["destination_before_sha256"],
+                f"{context}.destination_before_sha256 does not match pinned destination")
+        after = apply_unified_diff(before, patch, hunk["destination"], context)
+        require(sha256_bytes(after) == hunk["destination_after_sha256"],
+                f"{context}.destination_after_sha256 does not match applied patch result")
+        patch_hashes[hunk_id] = actual_patch_sha
+
+    require(set(referenced_claims) == set(claim_by_id), "every claim must be referenced by exactly one hunk")
+    require(len(referenced_claims) == len(set(referenced_claims)), "a claim may not be referenced by multiple hunks")
+    require({claim["hunk_id"] for claim in claims} == hunk_ids,
+            "claim hunk identifiers must exactly match displayed hunks")
+    limitations = capsule["limitations"]
+    require(isinstance(limitations, list) and all(isinstance(item, str) for item in limitations),
+            "limitations must be a string array")
+    return {
+        "schema": SCHEMA_V3,
+        "roots": {root["id"]: root["revision"] for root in roots},
+        "boundary_count": len(capsule["boundary"]),
         "claim_count": len(claims),
         "hunk_count": len(hunks),
         "patch_sha256": patch_hashes,

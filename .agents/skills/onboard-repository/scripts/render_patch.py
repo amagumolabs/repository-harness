@@ -93,6 +93,11 @@ def main() -> int:
     parser = argparse.ArgumentParser()
     parser.add_argument("--repository", type=Path, default=Path("."))
     parser.add_argument("--revision")
+    parser.add_argument(
+        "--working-tree",
+        action="store_true",
+        help="read the destination from a docs root without version control",
+    )
     parser.add_argument("--destination")
     parser.add_argument("--hunk-id")
     parser.add_argument("--self-test", action="store_true")
@@ -102,17 +107,27 @@ def main() -> int:
             self_test()
             print(json.dumps({"self_test": "passed", "valid": True}, sort_keys=True))
             return 0
-        require(
-            isinstance(args.revision, str) and REVISION_RE.fullmatch(args.revision) is not None,
-            "--revision must be a full lowercase 40-character Git revision",
-        )
+        if args.working_tree:
+            require(args.revision is None, "--working-tree takes no --revision")
+        else:
+            require(
+                isinstance(args.revision, str) and REVISION_RE.fullmatch(args.revision) is not None,
+                "--revision must be a full lowercase 40-character Git revision",
+            )
         require(isinstance(args.destination, str), "--destination is required")
         require_relative_path(args.destination)
         require(
             isinstance(args.hunk_id, str) and ID_RE.fullmatch(args.hunk_id) is not None,
             "--hunk-id must start with an uppercase letter and use uppercase letters, digits, _ or -",
         )
-        before = pinned_blob(args.repository, args.revision, args.destination)
+        if args.working_tree:
+            root = args.repository.resolve()
+            target = (root / args.destination).resolve()
+            require(root in target.parents, "destination resolves outside the root")
+            require(target.is_file(), "destination is missing from the working tree")
+            before = target.read_bytes()
+        else:
+            before = pinned_blob(args.repository, args.revision, args.destination)
         after = sys.stdin.buffer.read()
         patch = render_patch(before, after, args.destination)
         metadata = {

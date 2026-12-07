@@ -50,7 +50,7 @@ eligibility **Invalid** rather than guessing.
 ### Patch-admissibility mode
 
 Use patch-admissibility mode when the request is only whether one or more exact
-hunks from a valid `onboarding-evidence-capsule/v2` are safe to present for
+hunks from a valid `onboarding-evidence-capsule/v2` or `/v3` are safe to present for
 approval. Authenticated v1 transcripts remain eligible as legacy evidence but
 do not receive repository-aware hash verification. Require the authenticated
 transcript, its expected digest, the tested revision, and explicit hunk IDs. Do
@@ -113,6 +113,12 @@ raw transcript, run:
 python3 .agents/skills/audit-onboarding-proposal/scripts/validate_evidence_capsule.py --transcript <raw-session.jsonl> --expected-transcript-sha256 <sha256> --repository <tested-worktree>
 ```
 
+A v3 capsule declares its own roots (one docs root, any code roots, and a docs
+root without version control pinned by content hash only); `--repository`,
+when given, must be its docs root. The validator checks every root on disk,
+refuses a path that reaches into another declared root, and verifies each
+source against its own root.
+
 The validator is read-only. It verifies capsule structure, referential
 integrity, boundary-result hash invariants, pinned producer/source blobs,
 displayed patch hashes, exact patch applicability, and whole-destination
@@ -123,7 +129,7 @@ gate-3 failure and return **NO APPLY** for its unverified hunks. V1 capsules
 remain structurally valid legacy evidence but do not receive repository-aware
 source or destination verification; full semantic audit remains required.
 
-A v2 capsule with empty claims and hunks records no proposed backfill. Verify
+A v2 or v3 capsule with empty claims and hunks records no proposed backfill. Verify
 its authentication and boundary evidence; it supplies no patch to admit or
 approve and does not establish that the repository has no remaining gaps.
 

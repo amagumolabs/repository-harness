@@ -25,6 +25,12 @@
   `docs/README.md` names an optional `reference/` location and a `## Layout`
   section of `AGENTS.md` for repositories whose docs and code do not share one
   Git repository.
+- Onboarding evidence capsule v3 (`references/evidence-capsule-v3.md`): one
+  docs root, which may have no version control and is then pinned by content
+  hash, and any number of Git code roots, each pinned to its own revision. A
+  path may not reach into another declared root. v2 is unchanged for
+  repositories whose docs and code share one Git repository; `render_patch.py`
+  gains `--working-tree` for a docs root without version control.
 - Harness core candidate: `harness-v0.2.0` (publication requires platform proof)
 
 ## 2026-08-13 - PR #66

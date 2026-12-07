@@ -15,6 +15,9 @@ is writable.
 
 - Read every applicable `AGENTS.md` before inspecting deeper files.
 - Capture the initial Git root, revision, branch, status, and worktree list.
+  When `AGENTS.md` has a `## Layout` section, capture them for the docs root
+  and every code root it names; a docs root without version control gets a
+  content-sensitive per-file inventory instead. Never write into a code root.
 - Preserve all pre-existing tracked and untracked changes.
 - In the initial boundary capture, before deeper repository inspection, record
   pre-state existence or safe hashes for relevant ignored state such as
@@ -344,6 +347,10 @@ generated architecture unless the observed failure requires them.
 
 Read `references/evidence-capsule-v2.md` completely before constructing the
 capsule. Follow its exact field names, vocabularies, and hash definitions.
+When docs and code do not share one Git repository (a `## Layout` section, a
+code root outside the docs root's Git, or a docs root without version
+control), also read `references/evidence-capsule-v3.md` and emit v3: it adds
+per-root pinning and changes only what that file lists.
 
 Do not manually copy source, patch, producer, or destination hashes into the
 final answer. Build one compact JSON spec in memory and pipe it to
@@ -371,7 +378,7 @@ its patch or capsule bytes in the assistant message. The raw tool result is the
 auditable artifact; the final answer reports its bundle digest, hunk IDs,
 destinations, classifications, gate result, and exact approval instruction.
 
-Use schema `onboarding-evidence-capsule/v2`. The emitted capsule is an
+Use schema `onboarding-evidence-capsule/v2`, or v3 as above. The emitted capsule is an
 authenticated index, not authority. It contains exactly:
 
 - `tested_repository`: absolute root, full 40-character revision, and branch;
@@ -437,7 +444,7 @@ End the first pass with:
   added or changed claim;
 - the verified managed-marker replacement diff when active managed guidance is
   stale;
-- one machine-emitted v2 evidence bundle whose marked patches, identifiers, and
+- one machine-emitted v2 or v3 evidence bundle whose marked patches, identifiers, and
   computed hashes cover every proposed clause;
 - blockers and unsupported claims avoided;
 - final Git status/diff comparison;
