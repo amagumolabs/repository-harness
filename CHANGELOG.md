@@ -1,5 +1,19 @@
 # Changelog
 
+## 2026-12-07 - harness-v0.2.1
+
+- Onboarding: `snapshot_boundary.py` captures the git, ignored, runtime and
+  temporary-path observations in one read-only call and prints ready boundary
+  rows; secret-named files are compared by size and mtime, never read.
+- Onboarding: the apply pass runs in a new session from the first-pass
+  transcript (validator `--expected-bundle-sha256`, `--approve`,
+  `--patch-only`) instead of resuming it; a measured round fell from about
+  5.0 to 2.3 USD.
+- Onboarding: a hunk on a project skill that also has a full copy under
+  `.claude/skills/` proposes the same change for the copy.
+- Validator: a later read-back of a bundle (for example `grep -n`) no longer
+  makes a valid bundle report as malformed.
+
 ## 2026-12-06 - Amagumo Labs edition
 
 - Releases move to `amagumolabs/repository-harness`; the bootstrap, updater and
