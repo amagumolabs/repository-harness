@@ -259,6 +259,15 @@ summary documentation merely to produce a patch. Each proposed item must include
 5. what remains unknown and must not be claimed;
 6. how a fresh agent replay would prove improvement.
 
+A project skill may exist twice: the canonical package under
+`.agents/skills/<name>/` and a full copy at `.claude/skills/<name>/SKILL.md`
+for Claude Code. When a destination is one of them and the other is a full
+copy rather than a thin entry point (decision 0031: frontmatter plus a body
+that only says to read the canonical `SKILL.md`), the copy would drift after
+the apply pass. Propose the same change for the copy as its own hunk, and name
+the duplication in the proposal so the owner can replace the copy with an
+entry point instead.
+
 Show all six headings for every proposal, including `Unknowns: none` when no
 unresolved factual claim affects that proposal. Do not infer completion of a
 field from prose in another section.
