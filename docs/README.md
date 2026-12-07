@@ -9,7 +9,8 @@ Start with the smallest authoritative surface.
 - `ARCHITECTURE.md`: current product, code, state, update, and ownership
   boundaries.
 - `HARNESS.md`: product principles and installed-core model.
-- `product/`: current product behavior and installation contract.
+- `product/`: current product behavior and installation contract, including
+  [`product/migrating-from-protocol-v1.md`](product/migrating-from-protocol-v1.md).
 - `decisions/`: lasting choices future work must inherit.
 - `plans/`: optional locations for plans requested by the user or consumer workflow.
 - [`patterns/encoding-invariants.md`](patterns/encoding-invariants.md): turn

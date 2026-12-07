@@ -284,4 +284,31 @@ cmp -s "$fake_candidate" "$conflict/scripts/bin/harness"
 core_backup=$(find "$conflict/.harness-backup" -path '*/scripts/bin/harness' -type f | head -n 1)
 [[ "$(shasum -a 256 "$core_backup" | awk '{ print $1 }')" == "$old_binary_hash" ]]
 
+# Merge alone refreshes a protocol-v1 block, keeps project sections that lived
+# inside the old markers, and writes CLAUDE.md unless --no-claude is given.
+v1="$temp/v1"
+mkdir -p "$v1/docs"
+printf '# Agents\n\n## Project Notes\n\nKeep me.\n\n<!-- HARNESS:BEGIN -->\n## Harness\n\nRun scripts/bin/harness-cli query matrix.\n\n## Communication Language\n\nTalk Vietnamese, write English.\n<!-- HARNESS:END -->\n' >"$v1/AGENTS.md"
+install --directory "$v1" --merge --yes >"$temp/v1.out"
+grep -Fq 'protocol-v1 Harness block' "$temp/v1.out"
+grep -Fq 'moved    AGENTS.md section "Communication Language"' "$temp/v1.out"
+cmp -s <(extract_block "$v1/AGENTS.md") "$root/scripts/agent-harness-block.md"
+! grep -Fq 'harness-cli' "$v1/AGENTS.md"
+grep -Fxq 'Keep me.' "$v1/AGENTS.md"
+grep -Fxq 'Talk Vietnamese, write English.' "$v1/AGENTS.md"
+[[ "$(awk '/<!-- HARNESS:END -->/ { end = NR } /^## Communication Language/ { section = NR } END { print (section > end) }' "$v1/AGENTS.md")" == 1 ]]
+grep -Fxq '@AGENTS.md' "$v1/CLAUDE.md"
+grep -Fxq '.harness-backup/' "$v1/.gitignore"
+
+# A rerun on an installed repository updates it without --merge, leaves a
+# current block alone, and backs up nothing when the binary is unchanged.
+install --directory "$v1" --yes >"$temp/v1-rerun.out"
+grep -Fq 'Harness is already installed here' "$temp/v1-rerun.out"
+grep -Fq 'skip     AGENTS.md (Harness block current)' "$temp/v1-rerun.out"
+[[ -z "$(find "$v1/.harness-backup" -path '*/scripts/bin/harness' -type f -newer "$temp/v1.out" -print -quit)" ]]
+
+noclaude="$temp/noclaude"
+install --directory "$noclaude" --no-claude --yes >"$temp/noclaude.out"
+[[ ! -e "$noclaude/CLAUDE.md" ]]
+
 echo 'Bash core install/update, safety, shims, opt-in, and removed-flag modes passed'

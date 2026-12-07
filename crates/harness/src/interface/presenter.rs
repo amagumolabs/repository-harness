@@ -223,6 +223,14 @@ pub fn present_doctor(report: &DoctorReport, json: bool) -> CommandExit {
                 detail: &check.detail,
             })
             .collect(),
+        notices: report
+            .notices
+            .iter()
+            .map(|notice| DoctorNoticeOutput {
+                name: &notice.name,
+                detail: &notice.detail,
+            })
+            .collect(),
     };
     let human = report
         .checks
@@ -235,6 +243,12 @@ pub fn present_doctor(report: &DoctorReport, json: bool) -> CommandExit {
                 check.detail
             )
         })
+        .chain(
+            report
+                .notices
+                .iter()
+                .map(|notice| format!("note {}: {}", notice.name, notice.detail)),
+        )
         .collect::<Vec<_>>()
         .join("\n")
         + "\n";
@@ -338,6 +352,13 @@ struct DoctorOutput<'a> {
     operation: &'static str,
     healthy: bool,
     checks: Vec<DoctorCheckOutput<'a>>,
+    notices: Vec<DoctorNoticeOutput<'a>>,
+}
+
+#[derive(Serialize)]
+struct DoctorNoticeOutput<'a> {
+    name: &'a str,
+    detail: &'a str,
 }
 
 #[derive(Serialize)]

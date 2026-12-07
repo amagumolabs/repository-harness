@@ -26,5 +26,6 @@ not overwrite those with upstream product assumptions.
 ## Task Workflow
 
 The repository owns how tasks are planned and delivered. When it adopts a
-workflow, name it in `AGENTS.md` outside the Harness block, with its check
-command and where its records live. Harness does not choose one.
+workflow, declare it in a `## Task Workflow` section of `AGENTS.md`, outside
+the Harness block: the skill or steps, the check command, and where records
+live. Harness does not choose one.

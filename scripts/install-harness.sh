@@ -14,17 +14,21 @@ Options:
                          Add the explicit-only engineering-wisdom advisory
                          skill. It is excluded from the default core.
       --merge            On protected-path conflict, keep existing files in
-                         place and install only missing Harness files.
+                         place and install only missing Harness files. The
+                         marked Harness block in AGENTS.md is still refreshed
+                         (after a backup); sections a person added inside the
+                         old markers are moved below the block, not dropped.
       --refresh-agent-shim
-                         Refresh an existing AGENTS.md into the small Harness
-                         shim after backing it up. Old Harness-generated files
-                         are replaced; custom files receive a marked block.
-      --claude           Also install or refresh CLAUDE.md so Claude Code
-                         auto-loads the harness context. Claude Code never
-                         auto-loads AGENTS.md; the shim @-imports AGENTS.md
-                         as its single policy source inside a marked block.
-                         Existing CLAUDE.md files get the block appended
+                         Also replace an old Harness-generated AGENTS.md
+                         (Harness v0 guide) with the small shim. Kept for
+                         compatibility; --merge already refreshes the block.
+      --claude           Install or refresh CLAUDE.md so Claude Code
+                         auto-loads the harness context (the default). Claude
+                         Code never auto-loads AGENTS.md; the shim @-imports
+                         AGENTS.md as its single policy source inside a marked
+                         block. Existing CLAUDE.md files get the block appended
                          after a backup; a stale block is refreshed in place.
+      --no-claude        Do not create or touch CLAUDE.md.
       --override         On protected-path conflict, back up and replace
                          AGENTS.md and docs/.
       --force            Overwrite existing files after backing them up.
@@ -39,8 +43,10 @@ Safety:
   whether to merge missing files, override after backup, or stop. Merge is the
   safe update path for repositories that already have Harness: existing files
   stay in place and new Harness files are appended by path. Non-
-  interactive installs stop unless --merge or --override is provided. If a
-  target .gitignore receives only the Rust maintenance binary rules.
+  interactive installs stop unless --merge or --override is provided. A
+  directory that already has .harness-core/manifest.json is updated as with
+  --merge. The target .gitignore receives only the Rust maintenance binary and
+  .harness-backup/ rules.
 
 Examples:
   scripts/install-harness.sh
@@ -50,7 +56,7 @@ Examples:
   curl -fsSL https://raw.githubusercontent.com/amagumolabs/repository-harness/main/scripts/install-harness.sh | bash -s -- --yes
   curl -fsSL https://raw.githubusercontent.com/amagumolabs/repository-harness/main/scripts/install-harness.sh | bash -s -- --merge --yes
   curl -fsSL https://raw.githubusercontent.com/amagumolabs/repository-harness/main/scripts/install-harness.sh | bash -s -- --merge --refresh-agent-shim --yes
-  curl -fsSL https://raw.githubusercontent.com/amagumolabs/repository-harness/main/scripts/install-harness.sh | bash -s -- --claude --yes
+  curl -fsSL https://raw.githubusercontent.com/amagumolabs/repository-harness/main/scripts/install-harness.sh | bash -s -- --no-claude --yes
 EOF
 }
 
@@ -292,9 +298,41 @@ insert_agent_custom_section() {
   mv "$tmp" "$target"
 }
 
+current_agent_harness_block() {
+  awk '
+    /<!-- HARNESS:BEGIN -->/ { in_block = 1 }
+    in_block { print }
+    /<!-- HARNESS:END -->/ { in_block = 0 }
+  ' "$1"
+}
+
+# Sections an older install or a person added inside the markers whose heading
+# is not a Harness heading. They are project rules, so a refresh moves them out
+# of the block instead of dropping them.
+extract_custom_sections_in_block() {
+  awk '
+    /<!-- HARNESS:BEGIN -->/ { in_block = 1; next }
+    /<!-- HARNESS:END -->/ { in_block = 0; capture = 0; next }
+    !in_block { next }
+    /^## / { capture = ($0 !~ /^## Harness/) }
+    capture { print }
+  ' "$1"
+}
+
+agent_harness_block_is_current() {
+  local target="$1" current_tmp block_tmp status=1
+  current_tmp="$(mktemp)"
+  block_tmp="$(mktemp)"
+  current_agent_harness_block "$target" >"$current_tmp"
+  agent_shim_block >"$block_tmp"
+  cmp -s "$current_tmp" "$block_tmp" && status=0
+  rm -f "$current_tmp" "$block_tmp"
+  return "$status"
+}
+
 append_or_replace_agent_harness_block() {
   local target="$TARGET_DIR/AGENTS.md"
-  local block_tmp tmp
+  local block_tmp tmp custom_tmp
 
   block_tmp="$(mktemp)"
   agent_shim_block >"$block_tmp"
@@ -302,6 +340,8 @@ append_or_replace_agent_harness_block() {
   tmp="$(mktemp)"
   if grep -Fq "<!-- HARNESS:BEGIN -->" "$target" &&
      grep -Fq "<!-- HARNESS:END -->" "$target"; then
+    custom_tmp="$(mktemp)"
+    extract_custom_sections_in_block "$target" >"$custom_tmp"
     awk '
       /<!-- HARNESS:BEGIN -->/ {
         while ((getline line < block_file) > 0) {
@@ -312,10 +352,24 @@ append_or_replace_agent_harness_block() {
       }
       /<!-- HARNESS:END -->/ && in_block {
         in_block = 0
+        if ((getline first < custom_file) > 0) {
+          print ""
+          print first
+          while ((getline line < custom_file) > 0) {
+            print line
+          }
+        }
         next
       }
       !in_block { print }
-    ' block_file="$block_tmp" "$target" > "$tmp"
+    ' block_file="$block_tmp" custom_file="$custom_tmp" "$target" > "$tmp"
+    if [ -s "$custom_tmp" ]; then
+      local heading
+      while IFS= read -r heading; do
+        log "moved    AGENTS.md section \"${heading#\#\# }\" outside the Harness block"
+      done < <(grep '^## ' "$custom_tmp")
+    fi
+    rm -f "$custom_tmp"
   else
     {
       cat "$target"
@@ -344,7 +398,9 @@ validate_harness_markers() {
 }
 
 refresh_agent_shim() {
-  [ "$REFRESH_AGENT_SHIM" -eq 1 ] || return 0
+  # The marked block belongs to Harness, so a merge or an update keeps it
+  # current too; a fresh install already wrote it.
+  [ "$REFRESH_AGENT_SHIM" -eq 1 ] || [ "$CONFLICT_ACTION" = "merge" ] || return 0
 
   local target="$TARGET_DIR/AGENTS.md"
   [ -e "$target" ] || return 0
@@ -356,11 +412,26 @@ refresh_agent_shim() {
 
   validate_harness_markers "$target" "AGENTS.md"
 
+  if agent_harness_block_is_current "$target"; then
+    log "skip     AGENTS.md (Harness block current)"
+    return 0
+  fi
+  if grep -Fq "<!-- HARNESS:BEGIN -->" "$target" &&
+     current_agent_harness_block "$target" | grep -Fq "harness-cli"; then
+    log "note     AGENTS.md has a protocol-v1 Harness block; replacing it (see docs/product/migrating-from-protocol-v1.md in the Harness source)"
+  fi
+
   if [ "$DRY_RUN" -eq 1 ]; then
     if is_old_harness_agent_file "$target"; then
       log "refresh  AGENTS.md (old Harness guide -> shim, backup first)"
+    elif grep -Fq "<!-- HARNESS:BEGIN -->" "$target"; then
+      log "refresh  AGENTS.md (replace marked Harness block, backup first)"
+      local heading
+      while IFS= read -r heading; do
+        log "move     AGENTS.md section \"${heading#\#\# }\" outside the Harness block"
+      done < <(extract_custom_sections_in_block "$target" | grep '^## ')
     else
-      log "refresh  AGENTS.md (append or replace marked Harness block, backup first)"
+      log "refresh  AGENTS.md (append Harness block, backup first)"
     fi
     UPDATED=$((UPDATED + 1))
     return 0
@@ -539,23 +610,26 @@ merge_core_gitignore() {
   local marker="# Harness core maintenance binary"
   local unix_rule="scripts/bin/harness"
   local windows_rule="scripts/bin/harness.exe"
-  if [ -f "$target" ] && grep -Fxq "$unix_rule" "$target" && grep -Fxq "$windows_rule" "$target"; then
-    log "skip     .gitignore (Harness core binary rules already present)"
+  local backup_rule=".harness-backup/"
+  if [ -f "$target" ] && grep -Fxq "$unix_rule" "$target" && grep -Fxq "$windows_rule" "$target" &&
+     grep -Fxq "$backup_rule" "$target"; then
+    log "skip     .gitignore (Harness rules already present)"
     return
   fi
   if [ "$DRY_RUN" -eq 1 ]; then
-    log "update   .gitignore (append Harness core binary rules)"
+    log "update   .gitignore (append Harness core binary and backup rules)"
     return
   fi
   local missing_rules=()
   [ -f "$target" ] && grep -Fxq "$unix_rule" "$target" || missing_rules+=("$unix_rule")
   [ -f "$target" ] && grep -Fxq "$windows_rule" "$target" || missing_rules+=("$windows_rule")
+  [ -f "$target" ] && grep -Fxq "$backup_rule" "$target" || missing_rules+=("$backup_rule")
   {
     [ -s "$target" ] && printf '\n'
-    printf '%s\n' "$marker"
+    grep -Fxq "$marker" "$target" 2>/dev/null || printf '%s\n' "$marker"
     printf '%s\n' "${missing_rules[@]}"
   } >> "$target"
-  log "updated  .gitignore (appended Harness core binary rules)"
+  log "updated  .gitignore (appended Harness core binary and backup rules)"
 }
 
 stage_harness_core_cli() {
@@ -622,7 +696,7 @@ install_harness_core() {
     mkdir -p "$(dirname "$binary_target")"
     cp "$CORE_STAGED_BINARY" "$binary_temp"
     chmod 755 "$binary_temp"
-    if [ -e "$binary_target" ]; then
+    if [ -e "$binary_target" ] && ! cmp -s "$binary_target" "$CORE_STAGED_BINARY"; then
       mkdir -p "$BACKUP_DIR/scripts/bin"
       cp -p "$binary_target" "$BACKUP_DIR/scripts/bin/harness"
     fi
@@ -647,6 +721,9 @@ install_harness_core() {
     log "installed scripts/bin/harness ($CORE_PLATFORM)"
   elif [ -n "$binary_temp" ]; then
     rm -f "$binary_temp"
+  elif [ "$command_status" -eq 0 ] && [ "$DRY_RUN" -eq 1 ]; then
+    log "install  scripts/bin/harness ($CORE_PLATFORM)"
+    merge_core_gitignore "$TARGET_DIR/.gitignore"
   fi
   rm -rf "$CORE_STAGE_ROOT"
   CORE_STAGE_ROOT=""
@@ -658,6 +735,12 @@ install_harness_core() {
 
 check_protected_target_paths() {
   local conflicts=()
+
+  if [ -f "$TARGET_DIR/.harness-core/manifest.json" ] && [ -z "$REQUESTED_CONFLICT_ACTION" ]; then
+    CONFLICT_ACTION="merge"
+    log "Harness is already installed here; updating it and keeping existing files."
+    return 0
+  fi
 
   [ -e "$TARGET_DIR/AGENTS.md" ] && conflicts+=("AGENTS.md")
   [ -e "$TARGET_DIR/docs" ] && conflicts+=("docs/")
@@ -676,7 +759,7 @@ check_protected_target_paths() {
   case "$REQUESTED_CONFLICT_ACTION" in
     merge)
       CONFLICT_ACTION="merge"
-      log "Continuing with merge. Existing files will be skipped."
+      log "Continuing with merge. Existing files are kept; the marked Harness block in AGENTS.md is refreshed."
       return 0
       ;;
     override)
@@ -690,7 +773,7 @@ check_protected_target_paths() {
   esac
 
   if [ "$YES" -eq 1 ] || ! can_prompt; then
-    warn_stop "target already contains protected Harness paths: $joined. Refusing to install so existing project instructions or docs are not mixed or overwritten. Use an empty target directory, or move those paths before running the installer."
+    warn_stop "target already contains protected Harness paths: $joined. Refusing to install so existing project instructions or docs are not mixed or overwritten. Re-run with --merge to add Harness beside them (existing files are kept, the marked Harness block in AGENTS.md is refreshed), or with --override to back them up and replace them."
   fi
 
   {
@@ -707,7 +790,7 @@ check_protected_target_paths() {
   case "$choice" in
     1|m|M|merge|Merge)
       CONFLICT_ACTION="merge"
-      log "Continuing with merge. Existing files will be skipped."
+      log "Continuing with merge. Existing files are kept; the marked Harness block in AGENTS.md is refreshed."
       ;;
     2|o|O|override|Override)
       CONFLICT_ACTION="override"
@@ -751,7 +834,7 @@ FORCE=0
 DRY_RUN=0
 INSTALL_ENGINEERING_WISDOM=0
 REFRESH_AGENT_SHIM=0
-INSTALL_CLAUDE_SHIM=0
+INSTALL_CLAUDE_SHIM=1
 REQUESTED_CONFLICT_ACTION=""
 POSITIONAL_TARGET=""
 
@@ -784,6 +867,10 @@ while [ "$#" -gt 0 ]; do
       ;;
     --claude)
       INSTALL_CLAUDE_SHIM=1
+      shift
+      ;;
+    --no-claude)
+      INSTALL_CLAUDE_SHIM=0
       shift
       ;;
     --override)
@@ -902,7 +989,7 @@ refresh_agent_shim
 write_claude_shim
 
 log ""
-log "Done. Created: $CREATED, updated: $UPDATED, skipped: $SKIPPED."
+log "Done. Core files are listed above by the harness binary; shims and opt-in files: created $CREATED, updated $UPDATED, skipped $SKIPPED."
 
 if [ "$SKIPPED" -gt 0 ] && [ "$FORCE" -eq 0 ]; then
   log "Existing files were left untouched. Re-run with --force to overwrite with backups."

@@ -171,8 +171,24 @@ function Assert-HarnessMarkers([string]$Content, [string]$Label) {
     }
 }
 
+function Get-CustomSectionsInBlock([string]$Content) {
+    # Sections an older install or a person added inside the markers whose
+    # heading is not a Harness heading; a refresh moves them below the block.
+    $match = [regex]::Match($Content, "(?s)<!-- HARNESS:BEGIN -->(.*?)<!-- HARNESS:END -->")
+    if (!$match.Success) { return "" }
+    $kept = New-Object System.Collections.Generic.List[string]
+    $capture = $false
+    foreach ($line in ($match.Groups[1].Value -split "`r?`n")) {
+        if ($line -match '^## ') { $capture = ($line -notmatch '^## Harness') }
+        if ($capture) { $kept.Add($line) }
+    }
+    return (($kept -join "`n").TrimEnd())
+}
+
 function Refresh-AgentShimFile {
-    if (!$RefreshAgentShim) {
+    # The marked block belongs to Harness, so a merge or an update keeps it
+    # current too; a fresh install already wrote it.
+    if (!$RefreshAgentShim -and $script:ConflictAction -ne "merge") {
         return
     }
     $target = Join-Path $script:TargetDir "AGENTS.md"
@@ -182,6 +198,17 @@ function Refresh-AgentShimFile {
 
     $content = Get-Content -LiteralPath $target -Raw
     Assert-HarnessMarkers $content "AGENTS.md"
+
+    $block = Get-AgentShimBlock
+    $current = [regex]::Match($content, "(?s)<!-- HARNESS:BEGIN -->.*?<!-- HARNESS:END -->")
+    if ($current.Success -and $current.Value -eq $block) {
+        Write-Step "skip     AGENTS.md (Harness block current)"
+        return
+    }
+    if ($current.Success -and $current.Value -match "harness-cli") {
+        Write-Step "note     AGENTS.md has a protocol-v1 Harness block; replacing it (see docs/product/migrating-from-protocol-v1.md in the Harness source)"
+    }
+    $custom = Get-CustomSectionsInBlock $content
 
     if ($DryRun) {
         Write-Step "refresh  AGENTS.md (replace marked Harness block, backup first)"
@@ -195,9 +222,12 @@ function Refresh-AgentShimFile {
         Copy-Item -LiteralPath $target -Destination $backup
     }
 
-    $block = Get-AgentShimBlock
-    if ($content -match "(?s)<!-- HARNESS:BEGIN -->.*?<!-- HARNESS:END -->") {
-        $content = [regex]::Replace($content, "(?s)<!-- HARNESS:BEGIN -->.*?<!-- HARNESS:END -->", [System.Text.RegularExpressions.MatchEvaluator]{ param($m) $block })
+    if ($current.Success) {
+        $replacement = if ($custom) { $block + "`n`n" + $custom } else { $block }
+        $content = [regex]::Replace($content, "(?s)<!-- HARNESS:BEGIN -->.*?<!-- HARNESS:END -->", [System.Text.RegularExpressions.MatchEvaluator]{ param($m) $replacement })
+        foreach ($heading in ($custom -split "`n" | Where-Object { $_ -match '^## ' })) {
+            Write-Step "moved    AGENTS.md section `"$($heading.Substring(3))`" outside the Harness block"
+        }
     } else {
         $content = $content.TrimEnd() + "`n`n" + $block + "`n"
     }
@@ -222,20 +252,20 @@ function Get-HarnessReleaseTag {
 }
 
 function Merge-CoreGitignore([string]$Target) {
-    $rules = @("# Harness core maintenance binary", "scripts/bin/harness", "scripts/bin/harness.exe")
+    $rules = @("# Harness core maintenance binary", "scripts/bin/harness", "scripts/bin/harness.exe", ".harness-backup/")
     $existing = if (Test-Path $Target) { Get-Content -LiteralPath $Target } else { @() }
     $missing = @($rules | Where-Object { $existing -notcontains $_ })
     if ($missing.Count -eq 0) {
-        Write-Step "skip     .gitignore (Harness core binary rules already present)"
+        Write-Step "skip     .gitignore (Harness rules already present)"
         return
     }
     if ($DryRun) {
-        Write-Step "update   .gitignore (append Harness core binary rules)"
+        Write-Step "update   .gitignore (append Harness core binary and backup rules)"
         return
     }
     $prefix = if ((Test-Path $Target) -and ((Get-Item $Target).Length -gt 0)) { "`n" } else { "" }
     Add-Content -LiteralPath $Target -Value ($prefix + (($missing -join "`n") + "`n")) -NoNewline
-    Write-Step "updated  .gitignore (appended Harness core binary rules)"
+    Write-Step "updated  .gitignore (appended Harness core binary and backup rules)"
 }
 
 function Assert-NotReparsePoint([string]$Path, [string]$Label) {
@@ -304,7 +334,7 @@ function Install-HarnessCore {
             New-Item -ItemType Directory -Force -Path (Split-Path -Parent $target) | Out-Null
             $targetTemp = Join-Path (Split-Path -Parent $target) (".harness." + [guid]::NewGuid().ToString("N") + ".tmp")
             Copy-Item -LiteralPath $staged -Destination $targetTemp
-            if (Test-Path $target) {
+            if ((Test-Path $target) -and ((Get-FileHash -LiteralPath $target).Hash -ne (Get-FileHash -LiteralPath $staged).Hash)) {
                 $backup = Join-Path $script:BackupDir "scripts/bin/harness.exe"
                 New-Item -ItemType Directory -Force -Path (Split-Path -Parent $backup) | Out-Null
                 Copy-Item -LiteralPath $target -Destination $backup -Force
@@ -367,11 +397,14 @@ if (!$DryRun -and !(Test-Path $script:TargetDir)) {
 }
 
 $protectedPaths = @("AGENTS.md", "docs")
-$conflicts = $protectedPaths | Where-Object { Test-Path (Join-Path $script:TargetDir $_) }
-if ($conflicts.Count -gt 0) {
+$conflicts = @($protectedPaths | Where-Object { Test-Path (Join-Path $script:TargetDir $_) })
+if (!$Merge -and !$Override -and (Test-Path (Join-Path $script:TargetDir ".harness-core/manifest.json"))) {
+    $script:ConflictAction = "merge"
+    Write-Step "Harness is already installed here; updating it and keeping existing files."
+} elseif ($conflicts.Count -gt 0) {
     if ($Merge) {
         $script:ConflictAction = "merge"
-        Write-Step "Continuing with merge. Existing files will be skipped."
+        Write-Step "Continuing with merge. Existing files are kept; the marked Harness block in AGENTS.md is refreshed."
     } elseif ($Override) {
         $script:ConflictAction = "override"
         foreach ($protected in $protectedPaths) {
@@ -386,12 +419,12 @@ if ($conflicts.Count -gt 0) {
             }
         }
     } elseif ($Yes) {
-        Fail "target already contains protected Harness paths: $($conflicts -join ', '). Use -Merge or -Override."
+        Fail "target already contains protected Harness paths: $($conflicts -join ', '). Re-run with -Merge to add Harness beside them (existing files are kept, the marked Harness block in AGENTS.md is refreshed), or with -Override to back them up and replace them."
     } else {
         Write-Host "Warning: target already contains protected Harness paths: $($conflicts -join ', ')"
         $choice = Read-Host "Choose Merge, Override, or Stop [Stop]"
         switch -Regex ($choice) {
-            "^(m|merge)$" { $script:ConflictAction = "merge"; Write-Step "Continuing with merge. Existing files will be skipped." }
+            "^(m|merge)$" { $script:ConflictAction = "merge"; Write-Step "Continuing with merge. Existing files are kept; the marked Harness block in AGENTS.md is refreshed." }
             "^(o|override)$" {
                 $script:ConflictAction = "override"
                 foreach ($protected in $protectedPaths) {
@@ -426,7 +459,7 @@ Install-EngineeringWisdom
 Refresh-AgentShimFile
 
 Write-Step ""
-Write-Step "Done. Created: $script:Created, updated: $script:Updated, skipped: $script:Skipped."
+Write-Step "Done. Core files are listed above by the harness binary; opt-in files and shims: created $script:Created, updated $script:Updated, skipped $script:Skipped."
 if ($script:Skipped -gt 0 -and !$Force) {
     Write-Step "Existing files were left untouched. Re-run with -Force to overwrite with backups."
 }

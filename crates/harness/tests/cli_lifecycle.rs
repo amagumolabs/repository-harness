@@ -57,6 +57,58 @@ fn cli_installs_reports_and_diagnoses_a_fresh_core() {
     assert!(doctor.status.success());
     let doctor: serde_json::Value = serde_json::from_slice(&doctor.stdout).unwrap();
     assert_eq!(doctor["healthy"], true);
+    let notice_names: Vec<&str> = doctor["notices"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|notice| notice["name"].as_str().unwrap())
+        .collect();
+    assert!(!notice_names.contains(&"agents_block"));
+    assert!(!notice_names.contains(&"protocol_v1"));
+    assert!(notice_names.contains(&"task_workflow"));
+    assert!(notice_names.contains(&"claude_import"));
+}
+
+#[test]
+fn doctor_notices_protocol_v1_leftovers_without_failing() {
+    let root = tempfile::tempdir().unwrap();
+    let binary = env!("CARGO_BIN_EXE_harness");
+    let install = Command::new(binary)
+        .args(["install", "--directory"])
+        .arg(root.path())
+        .output()
+        .unwrap();
+    assert!(install.status.success());
+    fs::write(
+        root.path().join("AGENTS.md"),
+        "# Agents\n\n## Task Workflow\n\nUse the team flow.\n\n<!-- HARNESS:BEGIN -->\nRun scripts/bin/harness-cli query matrix.\n<!-- HARNESS:END -->\n",
+    )
+    .unwrap();
+    fs::write(root.path().join("CLAUDE.md"), "@AGENTS.md\n").unwrap();
+    fs::write(root.path().join("harness.db"), "legacy").unwrap();
+
+    let doctor = Command::new(binary)
+        .args(["doctor", "--directory"])
+        .arg(root.path())
+        .arg("--json")
+        .output()
+        .unwrap();
+    assert!(doctor.status.success());
+    let doctor: serde_json::Value = serde_json::from_slice(&doctor.stdout).unwrap();
+    assert_eq!(doctor["healthy"], true);
+    let notices = doctor["notices"].as_array().unwrap();
+    let detail = |name: &str| {
+        notices
+            .iter()
+            .find(|notice| notice["name"] == name)
+            .map(|notice| notice["detail"].as_str().unwrap().to_owned())
+    };
+    assert!(detail("agents_block").unwrap().contains("differs"));
+    let legacy = detail("protocol_v1").unwrap();
+    assert!(legacy.contains("harness.db"));
+    assert!(legacy.contains("AGENTS.md mentions harness-cli"));
+    assert!(detail("task_workflow").is_none());
+    assert!(detail("claude_import").is_none());
 }
 
 #[test]

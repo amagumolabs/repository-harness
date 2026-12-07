@@ -5,10 +5,10 @@ use crate::application::{
     CoreDistributionPort, InstallationStatePort, PortError, ThreeWayMergePort,
 };
 use crate::domain::{
-    BaselineFile, ConflictReason, CoreDistribution, DoctorCheck, DoctorReport, FileChangeKind,
-    FileStatus, FrozenWorkspaceFile, InstallReport, InstallationCondition, InstallationState,
-    MergeOutcome, PlannedFileChange, ResolutionConflict, StatusReport, UpdateConflict,
-    UpdateReport, UpdateResolutionSession, WorkspaceMutation,
+    BaselineFile, ConflictReason, CoreDistribution, DoctorCheck, DoctorNotice, DoctorReport,
+    FileChangeKind, FileStatus, FrozenWorkspaceFile, InstallReport, InstallationCondition,
+    InstallationState, MergeOutcome, PlannedFileChange, RelativePath, ResolutionConflict,
+    StatusReport, UpdateConflict, UpdateReport, UpdateResolutionSession, WorkspaceMutation,
 };
 
 pub struct CoreApplication<D, S, M> {
@@ -470,7 +470,7 @@ where
         checks.push(DoctorCheck {
             name: "three_way_merge".to_owned(),
             passed: self.merger.available()?,
-            detail: "Git merge-file is required for overlapping update analysis".to_owned(),
+            detail: "Git merge-file (used for overlapping update analysis)".to_owned(),
         });
         match self.state.load(root) {
             Ok(Some(installed)) => {
@@ -501,10 +501,105 @@ where
                 detail: error.to_string(),
             }),
         }
+        let notices = self.consumer_notices(root)?;
         Ok(DoctorReport {
             healthy: checks.iter().all(|check| check.passed),
             checks,
+            notices,
         })
+    }
+
+    fn read_text(&self, root: &Path, path: &str) -> Result<Option<String>, ApplicationError> {
+        let Ok(relative) = RelativePath::parse(path) else {
+            return Ok(None);
+        };
+        Ok(self
+            .state
+            .read_workspace_file(root, &relative)
+            .ok()
+            .flatten()
+            .map(|bytes| String::from_utf8_lossy(&bytes).into_owned()))
+    }
+
+    fn consumer_notices(&self, root: &Path) -> Result<Vec<DoctorNotice>, ApplicationError> {
+        let mut notices = Vec::new();
+        let agents = self.read_text(root, "AGENTS.md")?;
+        let canonical = self
+            .distribution
+            .current()
+            .ok()
+            .and_then(|distribution| {
+                distribution
+                    .files
+                    .into_iter()
+                    .find(|file| file.path.as_str() == "AGENTS.md")
+            })
+            .and_then(|file| harness_block(&String::from_utf8_lossy(&file.content)));
+        match agents.as_deref() {
+            None => notices.push(DoctorNotice {
+                name: "agents_block".to_owned(),
+                detail: "AGENTS.md is missing; agents get no Harness instructions".to_owned(),
+            }),
+            Some(text) => {
+                match (harness_block(text), canonical) {
+                    (None, _) => notices.push(DoctorNotice {
+                        name: "agents_block".to_owned(),
+                        detail: "AGENTS.md has no Harness block; rerun the installer with --merge"
+                            .to_owned(),
+                    }),
+                    (Some(local), Some(expected)) if local != expected => {
+                        notices.push(DoctorNotice {
+                            name: "agents_block".to_owned(),
+                            detail: "the Harness block in AGENTS.md differs from this release; rerun the installer with --merge to refresh it".to_owned(),
+                        })
+                    }
+                    _ => {}
+                }
+                if !text.lines().any(|line| line.trim() == "## Task Workflow") {
+                    notices.push(DoctorNotice {
+                        name: "task_workflow".to_owned(),
+                        detail: "AGENTS.md has no `## Task Workflow` section; agents will not know how this repository plans and checks work".to_owned(),
+                    });
+                }
+            }
+        }
+        let mut legacy = Vec::new();
+        for path in [
+            "scripts/bin/harness-cli",
+            "scripts/bin/harness-cli.exe",
+            "harness.db",
+        ] {
+            if self.read_text(root, path)?.is_some() {
+                legacy.push(path.to_owned());
+            }
+        }
+        for path in ["AGENTS.md", "CLAUDE.md", "docs/README.md"] {
+            if self
+                .read_text(root, path)?
+                .is_some_and(|text| text.contains("harness-cli"))
+            {
+                legacy.push(format!("{path} mentions harness-cli"));
+            }
+        }
+        if !legacy.is_empty() {
+            notices.push(DoctorNotice {
+                name: "protocol_v1".to_owned(),
+                detail: format!(
+                    "protocol-v1 leftovers still steer agents: {}; see docs/product/migrating-from-protocol-v1.md in the Harness repository",
+                    legacy.join(", ")
+                ),
+            });
+        }
+        let imports_agents = self
+            .read_text(root, "CLAUDE.md")?
+            .is_some_and(|text| text.lines().any(|line| line.trim() == "@AGENTS.md"));
+        if !imports_agents {
+            notices.push(DoctorNotice {
+                name: "claude_import".to_owned(),
+                detail: "no CLAUDE.md line `@AGENTS.md`; Claude Code will not load the Harness instructions (rerun the installer with --claude)".to_owned(),
+            });
+        }
+        Ok(notices)
     }
 
     fn load_distribution(&self) -> Result<CoreDistribution, ApplicationError> {
@@ -614,6 +709,13 @@ pub enum ApplicationError {
     Port(#[from] PortError),
     #[error(transparent)]
     Domain(#[from] crate::domain::DomainError),
+}
+
+fn harness_block(text: &str) -> Option<String> {
+    let start = text.find("<!-- HARNESS:BEGIN -->")?;
+    let end_marker = "<!-- HARNESS:END -->";
+    let end = text[start..].find(end_marker)? + start + end_marker.len();
+    Some(text[start..end].to_owned())
 }
 
 #[cfg(test)]

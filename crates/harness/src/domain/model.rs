@@ -243,10 +243,19 @@ pub struct DoctorCheck {
     pub detail: String,
 }
 
+/// Advice about the consumer repository that never makes it unhealthy, such
+/// as leftovers of an older Harness protocol or a missing Claude Code import.
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct DoctorNotice {
+    pub name: String,
+    pub detail: String,
+}
+
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct DoctorReport {
     pub healthy: bool,
     pub checks: Vec<DoctorCheck>,
+    pub notices: Vec<DoctorNotice>,
 }
 
 #[derive(Clone, Debug, Eq, PartialEq)]

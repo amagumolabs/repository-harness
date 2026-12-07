@@ -78,8 +78,20 @@ On PowerShell:
 ```
 
 Use `--merge` / `-Merge` to preserve existing files and add only missing
-Harness paths. Use `--override` / `-Override` only when replacement is
-intentional. Use `--dry-run` / `-DryRun` to preview.
+Harness paths; the marked Harness block in `AGENTS.md` is still refreshed after
+a backup. Use `--override` / `-Override` only when replacement is intentional.
+Use `--dry-run` / `-DryRun` to preview. Rerunning the installer in a repository
+that already has Harness updates it.
+
+The Bash installer also writes `CLAUDE.md` with an `@AGENTS.md` import, because
+Claude Code never reads `AGENTS.md` on its own; pass `--no-claude` to skip it.
+Harness skills live under `.agents/skills/` and are invoked explicitly by name
+(`$encode-invariant`); Claude Code does not discover them automatically.
+
+After installing, declare how the repository plans and checks work in a
+`## Task Workflow` section of `AGENTS.md`, outside the Harness block. A
+repository installed with the former `harness-cli` follows
+[`docs/product/migrating-from-protocol-v1.md`](docs/product/migrating-from-protocol-v1.md).
 
 The bootstrap downloads a versioned `harness` binary and checksum, verifies
 release identity, and delegates installation to that candidate.
@@ -95,7 +107,14 @@ scripts/bin/harness update
 
 The updater stores the exact upstream base under `.harness-core/`, performs a
 three-way merge, backs up changed files, and activates the result
-transactionally.
+transactionally. `doctor` also prints `note` lines (never failures) for a stale
+Harness block, protocol-v1 leftovers, a missing `## Task Workflow` section, or
+a missing Claude Code import.
+
+`update` reads the latest release from GitHub, so it needs network access to
+the published repository. Offline, or before a release is public, rerun the
+installer with a local binary instead:
+`HARNESS_CORE_BINARY=/path/to/harness /path/to/install-harness.sh --directory . --yes`.
 
 If local and upstream edits overlap, no managed file or executable changes.
 Harness retains BASE, LOCAL, UPSTREAM, and RESOLVED copies plus the frozen
@@ -162,7 +181,9 @@ The former SQLite `harness-cli` and machine protocol v1 ended support on
 the current repository no longer builds, installs, tests, or publishes it.
 
 Harness does not automatically delete legacy binaries, databases, schemas, or
-state from consumer repositories.
+state from consumer repositories. The migration steps and the usual leftovers
+are listed in
+[`docs/product/migrating-from-protocol-v1.md`](docs/product/migrating-from-protocol-v1.md).
 
 See
 [`decision 0027`](docs/decisions/0027-end-protocol-v1-and-focus-repository-protocol.md).

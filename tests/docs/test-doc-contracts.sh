@@ -24,6 +24,7 @@ current_files=(
   docs/patterns/encoding-invariants.md
   docs/product/README.md
   docs/product/installation-profiles.md
+  docs/product/migrating-from-protocol-v1.md
   docs/plans/README.md
   docs/plans/active/README.md
   docs/plans/completed/README.md

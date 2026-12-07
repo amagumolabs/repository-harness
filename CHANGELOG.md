@@ -8,8 +8,19 @@
   every Harness skill is explicit-only).
 - The installed `docs/README.md` is a consumer map instead of the Harness source
   map, and names where a repository declares its own task workflow.
-- The installed `AGENTS.md` block tells agents to follow a workflow the
-  repository names outside the block.
+- The installed `AGENTS.md` block tells agents to follow a `## Task Workflow`
+  section of `AGENTS.md`, outside the block.
+- Installer: `--merge` refreshes the marked Harness block (including a
+  protocol-v1 block) after a backup and moves project sections found inside the
+  old markers below the new block; rerunning in an installed repository updates
+  it without `--merge`; `CLAUDE.md` is written by default (`--no-claude` skips
+  it); `.harness-backup/` is gitignored and an unchanged binary is not backed
+  up again; dry-run lists the binary and `.gitignore` steps; the closing summary
+  no longer reports zero created files after a core install.
+- `harness doctor` prints non-failing `note` lines for a stale or missing
+  Harness block, protocol-v1 leftovers, a missing `## Task Workflow` section
+  and a missing `@AGENTS.md` import.
+- New `docs/product/migrating-from-protocol-v1.md`.
 - Harness core candidate: `harness-v0.2.0` (publication requires platform proof)
 
 ## 2026-08-13 - PR #66
