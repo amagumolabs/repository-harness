@@ -20,6 +20,7 @@ default_target="$temp/default"
 install --directory "$default_target" --yes >"$temp/default.out"
 grep -Fq 'Engineering wisdom: excluded' "$temp/default.out"
 [[ ! -e "$default_target/.agents/skills/engineering-wisdom" ]]
+[[ ! -e "$default_target/.claude/skills/engineering-wisdom" ]]
 ! grep -Fq '.agents/skills/engineering-wisdom/' \
   "$root/scripts/harness-install-files.txt"
 
@@ -38,6 +39,8 @@ while IFS= read -r relative || [[ -n "$relative" ]]; do
 done <"$manifest"
 grep -Fq 'allow_implicit_invocation: false' \
   "$opt_in_target/.agents/skills/engineering-wisdom/agents/openai.yaml"
+grep -Fxq 'disable-model-invocation: true' \
+  "$opt_in_target/.claude/skills/engineering-wisdom/SKILL.md"
 grep -Fq '**Observation:**' \
   "$opt_in_target/.agents/skills/engineering-wisdom/SKILL.md"
 grep -Fq '**Trade-off:**' \

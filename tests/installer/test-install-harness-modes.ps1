@@ -58,6 +58,10 @@ try {
     }
     $FreshInvariantMetadata = Get-Content -Raw (Join-Path $Fresh ".agents/skills/encode-invariant/agents/openai.yaml")
     if (!$FreshInvariantMetadata.Contains("allow_implicit_invocation: false")) { throw "invariant skill is not explicit-only" }
+    foreach ($Skill in @("onboard-repository", "audit-onboarding-proposal", "encode-invariant", "improve-harness")) {
+        $Entry = Get-Content -Raw (Join-Path $Fresh ".claude/skills/$Skill/SKILL.md")
+        if (!$Entry.Contains("disable-model-invocation: true")) { throw "Claude Code entry point for $Skill is not explicit-only" }
+    }
     $FreshOnboarding = Get-Content -Raw (Join-Path $Fresh ".agents/skills/onboard-repository/SKILL.md")
     if (!$FreshOnboarding.Contains("Compare documented invariants with executable checks")) { throw "onboarding invariant comparison missing" }
     $Gitignore = Get-Content -Raw (Join-Path $Fresh ".gitignore")
@@ -81,6 +85,8 @@ try {
     if (!(Test-Path (Join-Path $Wisdom ".agents/skills/engineering-wisdom/SKILL.md"))) { throw "explicit engineering wisdom skill missing" }
     $WisdomAgent = Get-Content -Raw (Join-Path $Wisdom ".agents/skills/engineering-wisdom/agents/openai.yaml")
     if (!$WisdomAgent.Contains("allow_implicit_invocation: false")) { throw "engineering wisdom is not explicit-only" }
+    $WisdomEntry = Get-Content -Raw (Join-Path $Wisdom ".claude/skills/engineering-wisdom/SKILL.md")
+    if (!$WisdomEntry.Contains("disable-model-invocation: true")) { throw "engineering wisdom Claude Code entry point is not explicit-only" }
 
     # Force overwrites an opted-in advisory file and backs up the old bytes.
     $Force = Join-Path $Temp "force"

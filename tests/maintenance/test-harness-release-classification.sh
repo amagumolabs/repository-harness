@@ -12,6 +12,7 @@ positive_paths=(
   .agents/skills/audit-onboarding-proposal/scripts/validate_evidence_capsule.py
   .agents/skills/encode-invariant/SKILL.md
   .agents/skills/improve-harness/SKILL.md
+  .claude/skills/onboard-repository/SKILL.md
   docs/WORKFLOW.md
   docs/patterns/encoding-invariants.md
   docs/templates/application-runbook.md

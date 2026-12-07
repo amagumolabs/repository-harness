@@ -7,7 +7,8 @@ import remains active.
 
 @AGENTS.md
 
-Claude Code does not discover Harness skills under `.agents/skills/`. When the
-user explicitly invokes `$<name>`, read `.agents/skills/<name>/SKILL.md` and
+Harness skills live under `.agents/skills/`. Each has a Claude Code entry
+point under `.claude/skills/`, invoked explicitly as `/<name>`. When the user
+explicitly invokes `$<name>` instead, read `.agents/skills/<name>/SKILL.md` and
 follow it; never invoke one otherwise.
 <!-- HARNESS:END -->

@@ -10,6 +10,11 @@ optional knowledge and planning references, and explicit-only discovery,
 audit, invariant-encoding, and improvement skills. Installation does not
 activate skills or impose a task workflow.
 
+Each skill is installed under `.agents/skills/<name>/` with a thin Claude Code
+entry point at `.claude/skills/<name>/SKILL.md`. The entry point points at the
+canonical package and sets `disable-model-invocation: true`; `--no-claude`
+skips only `CLAUDE.md`, not the entry points (decision 0031).
+
 The platform bootstrap installs a checksum-verified `harness` binary under
 `scripts/bin/` and delegates installation or update to that candidate.
 
@@ -30,7 +35,8 @@ explicit-only advisory skill declared in
 
 Omitting the flag does not install or activate the skill. A later install
 without the flag leaves an existing copy untouched. Removal is explicit and
-stateless: delete only `.agents/skills/engineering-wisdom/`.
+stateless: delete only `.agents/skills/engineering-wisdom/` and
+`.claude/skills/engineering-wisdom/`.
 
 Advice cannot establish consumer policy or authorize an architecture rewrite.
 

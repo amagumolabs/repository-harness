@@ -100,6 +100,24 @@ while IFS= read -r metadata; do
   esac
 done < <(cat "$root/scripts/harness-install-files.txt" "$root/scripts/engineering-wisdom-install-files.txt")
 
+# Decision 0031: every skill in a profile ships a Claude Code entry point in the
+# same profile. It points at the canonical package, repeats its description, and
+# keeps Claude Code from invoking it on its own.
+for manifest in "$root/scripts/harness-install-files.txt" "$root/scripts/engineering-wisdom-install-files.txt"; do
+  canonical_skills=$(grep -E '^\.agents/skills/[^/]+/SKILL\.md$' "$manifest" | sed 's#^\.agents/skills/##; s#/SKILL\.md$##' | LC_ALL=C sort)
+  entry_points=$(grep -E '^\.claude/skills/[^/]+/SKILL\.md$' "$manifest" | sed 's#^\.claude/skills/##; s#/SKILL\.md$##' | LC_ALL=C sort)
+  [[ -n "$canonical_skills" && "$canonical_skills" == "$entry_points" ]]
+  for name in $canonical_skills; do
+    entry="$root/.claude/skills/$name/SKILL.md"
+    canonical="$root/.agents/skills/$name/SKILL.md"
+    grep -Fxq "name: $name" "$entry"
+    grep -Fxq 'disable-model-invocation: true' "$entry"
+    grep -Fq "\`.agents/skills/$name/SKILL.md\`" "$entry"
+    [[ "$(grep -m1 '^description: ' "$entry")" == "$(grep -m1 '^description: ' "$canonical")" ]]
+  done
+done
+grep -Fq '`/<name>`' "$claude_block"
+
 invariant_skill="$root/.agents/skills/encode-invariant/SKILL.md"
 grep -Fq 'Do not infer policy from conventions, code patterns, tests, defaults, or undocumented preferences.' \
   "$invariant_skill"

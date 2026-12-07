@@ -40,6 +40,12 @@
 - The onboarding validator reads Claude Code transcripts, following a
   `tool-results/` side file only when its bundle digest equals the one in the
   transcript.
+- Decision 0031: every Harness skill gets a Claude Code entry point at
+  `.claude/skills/<name>/SKILL.md`, a thin pointer to the canonical
+  `.agents/skills/<name>/SKILL.md` with `disable-model-invocation: true`, so
+  Claude Code users invoke it as `/<name>`. Core entry points are managed core
+  files; the engineering-wisdom one ships with the add-on. The `CLAUDE.md`
+  block names `/<name>` and keeps the `$<name>` fallback.
 - Harness core candidate: `harness-v0.2.0` (publication requires platform proof)
 
 ## 2026-08-13 - PR #66

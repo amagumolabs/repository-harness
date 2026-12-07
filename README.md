@@ -86,7 +86,9 @@ that already has Harness updates it.
 The Bash installer also writes `CLAUDE.md` with an `@AGENTS.md` import, because
 Claude Code never reads `AGENTS.md` on its own; pass `--no-claude` to skip it.
 Harness skills live under `.agents/skills/` and are invoked explicitly by name
-(`$encode-invariant`); Claude Code does not discover them automatically.
+(`$encode-invariant`). Each also has a Claude Code entry point under
+`.claude/skills/`, invoked as `/encode-invariant`, that points at the canonical
+skill and never runs on its own (decision 0031).
 
 After installing, declare how the repository plans and checks work in a
 `## Task Workflow` section of `AGENTS.md`, outside the Harness block. A

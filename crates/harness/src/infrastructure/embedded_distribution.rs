@@ -15,6 +15,26 @@ impl CoreDistributionPort for EmbeddedCoreDistribution {
         add(&mut files, "AGENTS.md", &agents)?;
         add(
             &mut files,
+            ".claude/skills/audit-onboarding-proposal/SKILL.md",
+            include_bytes!("../../../../.claude/skills/audit-onboarding-proposal/SKILL.md"),
+        )?;
+        add(
+            &mut files,
+            ".claude/skills/encode-invariant/SKILL.md",
+            include_bytes!("../../../../.claude/skills/encode-invariant/SKILL.md"),
+        )?;
+        add(
+            &mut files,
+            ".claude/skills/improve-harness/SKILL.md",
+            include_bytes!("../../../../.claude/skills/improve-harness/SKILL.md"),
+        )?;
+        add(
+            &mut files,
+            ".claude/skills/onboard-repository/SKILL.md",
+            include_bytes!("../../../../.claude/skills/onboard-repository/SKILL.md"),
+        )?;
+        add(
+            &mut files,
             ".agents/skills/audit-onboarding-proposal/SKILL.md",
             include_bytes!("../../../../.agents/skills/audit-onboarding-proposal/SKILL.md"),
         )?;
@@ -236,6 +256,22 @@ mod tests {
                 .unwrap();
             assert!(String::from_utf8_lossy(&metadata.content)
                 .contains("allow_implicit_invocation: false"));
+        }
+        for name in [
+            "onboard-repository",
+            "audit-onboarding-proposal",
+            "encode-invariant",
+            "improve-harness",
+        ] {
+            let entry_path = format!(".claude/skills/{name}/SKILL.md");
+            let entry = distribution
+                .files
+                .iter()
+                .find(|file| file.path.as_str() == entry_path)
+                .unwrap();
+            let entry = String::from_utf8_lossy(&entry.content);
+            assert!(entry.contains("disable-model-invocation: true"));
+            assert!(entry.contains(&format!("`.agents/skills/{name}/SKILL.md`")));
         }
     }
 }

@@ -67,6 +67,10 @@ grep -Fq 'Compare documented invariants with executable checks' \
   "$fresh/.agents/skills/onboard-repository/SKILL.md"
 grep -Fq 'allow_implicit_invocation: false' \
   "$fresh/.agents/skills/encode-invariant/agents/openai.yaml"
+# Decision 0031: core skills reach Claude Code as explicit-only entry points.
+for skill in onboard-repository audit-onboarding-proposal encode-invariant improve-harness; do
+  grep -Fxq 'disable-model-invocation: true' "$fresh/.claude/skills/$skill/SKILL.md"
+done
 grep -Fxq 'scripts/bin/harness' "$fresh/.gitignore"
 for legacy in \
   scripts/bin/harness-cli \
@@ -79,6 +83,7 @@ for legacy in \
 done
 ! grep -Fxq 'harness.db' "$fresh/.gitignore"
 [[ ! -e "$fresh/.agents/skills/engineering-wisdom" ]]
+[[ ! -e "$fresh/.claude/skills/engineering-wisdom" ]]
 
 # Engineering wisdom remains explicit-only.
 wisdom="$temp/wisdom"
