@@ -6,4 +6,8 @@ project instruction source. Keep this bare `@` line outside backticks so the
 import remains active.
 
 @AGENTS.md
+
+Claude Code does not discover Harness skills under `.agents/skills/`. When the
+user explicitly invokes `$<name>`, read `.agents/skills/<name>/SKILL.md` and
+follow it; never invoke one otherwise.
 <!-- HARNESS:END -->

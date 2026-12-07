@@ -16,6 +16,7 @@ extract_block() {
 
 cmp -s <(extract_block "$root/AGENTS.md") "$agent_block"
 cmp -s <(extract_block "$root/CLAUDE.md") "$claude_block"
+grep -Fq 'read `.agents/skills/<name>/SKILL.md`' "$claude_block"
 
 required_agent_text=(
   'Start with the requested outcome'

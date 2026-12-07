@@ -31,6 +31,15 @@
   path may not reach into another declared root. v2 is unchanged for
   repositories whose docs and code share one Git repository; `render_patch.py`
   gains `--working-tree` for a docs root without version control.
+- State recovery: a manifest entry whose stored base is missing, or whose hash
+  differs from its base, is recovered when the workspace file hashes to the
+  recorded value (a hand-made partial upgrade); otherwise the error names the
+  damaged file and the restore step.
+- The `CLAUDE.md` Harness block tells Claude Code to read
+  `.agents/skills/<name>/SKILL.md` when the user explicitly invokes `$<name>`.
+- The onboarding validator reads Claude Code transcripts, following a
+  `tool-results/` side file only when its bundle digest equals the one in the
+  transcript.
 - Harness core candidate: `harness-v0.2.0` (publication requires platform proof)
 
 ## 2026-08-13 - PR #66

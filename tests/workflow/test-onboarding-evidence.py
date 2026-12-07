@@ -224,6 +224,48 @@ class OnboardingEvidenceTests(unittest.TestCase):
         self.assertIn("unknown claim C1", self.validate(
             self.bundle(capsule_without_claims), expected=1).stderr)
 
+    def claude_transcript(self, bundle, directory, persist=True, side_text=None):
+        if persist:
+            side = Path(directory) / "tool-results" / "b1.txt"
+            side.parent.mkdir()
+            side.write_text(side_text if side_text is not None else bundle)
+            preview = bundle.splitlines()[0] + "\n..."
+            output = (f"<persisted-output>\nOutput too large (30KB). Full output saved to: {side}\n\n"
+                      f"Preview (first 2KB):\n{preview}\n</persisted-output>")
+        else:
+            output = bundle
+        events = [
+            {"type": "assistant", "message": {"content": [{"type": "tool_use", "id": "t1"}]}},
+            {"type": "user", "message": {"content": [
+                {"type": "tool_result", "tool_use_id": "t1", "content": output}]}},
+            {"type": "result", "subtype": "success", "result": "done"},
+        ]
+        raw = "".join(json.dumps(event) + "\n" for event in events).encode()
+        transcript = Path(directory) / "session.jsonl"
+        transcript.write_bytes(raw)
+        return transcript, hashlib.sha256(raw).hexdigest()
+
+    def test_claude_transcript_follows_persisted_output(self):
+        bundle = self.emit().stdout
+        with tempfile.TemporaryDirectory(prefix="harness-claude-") as directory:
+            transcript, digest = self.claude_transcript(bundle, directory)
+            result = json.loads(self.run_command([
+                sys.executable, self.validator, "--repository", self.root,
+                "--transcript", transcript, "--expected-transcript-sha256", digest,
+            ]).stdout)
+        self.assertEqual(result["evidence_source"], "claude_tool_output")
+
+    def test_claude_persisted_output_must_match_the_preview_digest(self):
+        bundle = self.emit().stdout
+        other = bundle.replace(bundle.split("sha256=", 1)[1][:64], "0" * 64, 1)
+        with tempfile.TemporaryDirectory(prefix="harness-claude-") as directory:
+            transcript, digest = self.claude_transcript(bundle, directory, side_text=other)
+            result = self.run_command([
+                sys.executable, self.validator, "--repository", self.root,
+                "--transcript", transcript, "--expected-transcript-sha256", digest,
+            ], expected=1)
+        self.assertIn("does not match the bundle digest", result.stderr)
+
     def test_code_source_hash_mismatch_still_fails(self):
         self.add_proposal()
         capsule = self.capsule(self.emit().stdout)

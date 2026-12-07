@@ -592,22 +592,51 @@ fn load_state(root: &Path) -> Result<Option<InstallationState>, PortError> {
             .map_err(|error| PortError::new(error.to_string()))?;
         let base_path = state_root.join("base").join(path.as_str());
         validate_state_base_path(&state_root, &base_path)?;
+        if !base_path.exists() {
+            // A hand-made partial upgrade can record a file in the manifest
+            // without storing its base. When the workspace file hashes to the
+            // recorded value, the hash proves it is that base.
+            let workspace = root.join(path.as_str());
+            if workspace_matches(root, &path, &expected)? {
+                files.push(BaselineFile {
+                    content: fs::read(&workspace).map_err(io_error)?,
+                    path,
+                    hash: expected,
+                });
+                continue;
+            }
+            return Err(PortError::new(format!(
+                "could not read base {path}: .harness-core/base/{path} is missing and the \
+                 workspace file does not match the manifest; restore .harness-core/ from \
+                 version control or a .harness-backup/ copy, then run the command again"
+            )));
+        }
         let content = fs::read(&base_path).map_err(|error| {
             PortError::new(format!("could not read base {}: {error}", path.as_str()))
         })?;
         let actual = hash_bytes(&content)?;
-        if actual != expected {
+        let hash = if actual == expected {
+            expected
+        } else if workspace_matches(root, &path, &expected)? {
+            // Older installers recorded the hash of the adopted workspace file
+            // instead of the upstream base they stored. The stored base is the
+            // only upstream ancestor left, so merge against it; the next
+            // successful apply rewrites a consistent manifest.
+            actual
+        } else {
             return Err(PortError::new(format!(
-                "base hash mismatch for {}: expected {}, got {}",
-                path,
+                "base hash mismatch for {path}: .harness-core/manifest.json expects {}, \
+                 but .harness-core/base/{path} hashes to {}; the installation state is damaged. \
+                 Restore .harness-core/ from version control or a .harness-backup/ copy, \
+                 then run the command again",
                 expected.as_str(),
                 actual.as_str()
             )));
-        }
+        };
         files.push(BaselineFile {
             path,
             content,
-            hash: expected,
+            hash,
         });
     }
     let state = InstallationState {
@@ -619,6 +648,20 @@ fn load_state(root: &Path) -> Result<Option<InstallationState>, PortError> {
         .validate()
         .map_err(|error| PortError::new(error.to_string()))?;
     Ok(Some(state))
+}
+
+/// True when the workspace copy of `path` hashes to `expected`.
+fn workspace_matches(
+    root: &Path,
+    path: &RelativePath,
+    expected: &ContentHash,
+) -> Result<bool, PortError> {
+    let target = root.join(path.as_str());
+    if !target.is_file() {
+        return Ok(false);
+    }
+    let content = fs::read(&target).map_err(io_error)?;
+    Ok(&hash_bytes(&content)? == expected)
 }
 
 fn write_state(state_root: &Path, state: &InstallationState, id: &str) -> Result<(), PortError> {
@@ -923,6 +966,63 @@ mod tests {
             b"local"
         );
         assert_eq!(store.load(root.path()).unwrap().unwrap(), state(b"base"));
+    }
+
+    fn corrupt_manifest_hash(root: &Path, hash: &str) {
+        let manifest = state_root(root).join("manifest.json");
+        let text = fs::read_to_string(&manifest).unwrap();
+        let recorded = hash_bytes(b"base").unwrap();
+        fs::write(&manifest, text.replace(recorded.as_str(), hash)).unwrap();
+    }
+
+    #[test]
+    fn recovers_a_manifest_that_recorded_the_workspace_hash() {
+        let root = tempfile::tempdir().unwrap();
+        let store = FileSystemInstallationState;
+        let mutation = WorkspaceMutation::Write {
+            path: RelativePath::parse("docs/WORKFLOW.md").unwrap(),
+            content: b"local".to_vec(),
+        };
+        store
+            .apply(root.path(), &state(b"base"), &[mutation])
+            .unwrap();
+        corrupt_manifest_hash(root.path(), hash_bytes(b"local").unwrap().as_str());
+        assert_eq!(store.load(root.path()).unwrap().unwrap(), state(b"base"));
+    }
+
+    #[test]
+    fn recovers_a_missing_base_proven_by_the_workspace_hash() {
+        let root = tempfile::tempdir().unwrap();
+        let store = FileSystemInstallationState;
+        let mutation = WorkspaceMutation::Write {
+            path: RelativePath::parse("docs/WORKFLOW.md").unwrap(),
+            content: b"base".to_vec(),
+        };
+        store
+            .apply(root.path(), &state(b"base"), &[mutation])
+            .unwrap();
+        fs::remove_file(state_root(root.path()).join("base/docs/WORKFLOW.md")).unwrap();
+        assert_eq!(store.load(root.path()).unwrap().unwrap(), state(b"base"));
+        fs::write(root.path().join("docs/WORKFLOW.md"), b"edited").unwrap();
+        let error = store.load(root.path()).unwrap_err().to_string();
+        assert!(error.contains("is missing and the workspace file does not match"));
+    }
+
+    #[test]
+    fn refuses_an_unexplained_base_mismatch_with_a_recovery_step() {
+        let root = tempfile::tempdir().unwrap();
+        let store = FileSystemInstallationState;
+        let mutation = WorkspaceMutation::Write {
+            path: RelativePath::parse("docs/WORKFLOW.md").unwrap(),
+            content: b"local".to_vec(),
+        };
+        store
+            .apply(root.path(), &state(b"base"), &[mutation])
+            .unwrap();
+        corrupt_manifest_hash(root.path(), hash_bytes(b"other").unwrap().as_str());
+        let error = store.load(root.path()).unwrap_err().to_string();
+        assert!(error.contains("base hash mismatch for docs/WORKFLOW.md"));
+        assert!(error.contains("Restore .harness-core/"));
     }
 
     #[test]

@@ -727,6 +727,53 @@ def validate_capsule_v3(
     }
 
 
+PERSISTED_RE = re.compile(r"Full output saved to: (?P<path>[^\n]+?\.txt)\s*$", re.M)
+
+
+def claude_tool_outputs(raw: bytes) -> list[str]:
+    """Bundle-bearing tool results of a Claude Code transcript, in order.
+
+    Claude Code stores a large tool result in a side file and keeps only a
+    preview in the transcript. The preview holds the bundle's begin marker
+    with its SHA-256, so the side file is accepted only when its own begin
+    marker carries the same digest that the authenticated transcript shows.
+    """
+    outputs: list[str] = []
+    for line in raw.splitlines():
+        try:
+            event = json.loads(line)
+        except json.JSONDecodeError:
+            continue
+        if event.get("type") != "user":
+            continue
+        content = (event.get("message") or {}).get("content")
+        if not isinstance(content, list):
+            continue
+        for item in content:
+            if not isinstance(item, dict) or item.get("type") != "tool_result":
+                continue
+            body = item.get("content")
+            text = body if isinstance(body, str) else "".join(
+                part.get("text", "") for part in body or [] if isinstance(part, dict)
+            )
+            previews = BUNDLE_BEGIN_RE.findall(text)
+            if not previews:
+                continue
+            persisted = PERSISTED_RE.search(text) if "<persisted-output>" in text else None
+            if persisted is None:
+                outputs.append(text)
+                continue
+            side_file = Path(persisted.group("path"))
+            require(side_file.parent.name == "tool-results",
+                    "persisted Claude output must live in a tool-results directory")
+            side_text = side_file.read_text(encoding="utf-8")
+            side_digests = BUNDLE_BEGIN_RE.findall(side_text)
+            require(len(previews) == 1 and side_digests == previews,
+                    "persisted Claude output does not match the bundle digest in the transcript")
+            outputs.append(side_text)
+    return outputs
+
+
 def transcript_message(
     path: Path,
     expected_sha256: str | None,
@@ -773,6 +820,10 @@ def transcript_message(
                 output_text = ""
             if BUNDLE_BEGIN_RE.search(output_text) or BUNDLE_END in output_text:
                 machine_outputs.append((line_number, output_text))
+    claude_outputs = claude_tool_outputs(raw)
+    if not completed and not assistant_messages and claude_outputs:
+        message, bundle_sha = extract_machine_bundle(claude_outputs[-1])
+        return message, actual_sha, bundle_sha, "claude_tool_output"
     if completed:
         last_complete_line, completed_message = completed[-1]
         eligible_bundles = [

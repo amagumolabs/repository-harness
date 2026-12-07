@@ -113,6 +113,12 @@ raw transcript, run:
 python3 .agents/skills/audit-onboarding-proposal/scripts/validate_evidence_capsule.py --transcript <raw-session.jsonl> --expected-transcript-sha256 <sha256> --repository <tested-worktree>
 ```
 
+`--transcript` accepts a Codex JSONL session or a Claude Code transcript
+(session file or `--output-format stream-json`). When Claude Code stored the
+emitter's large output in a `tool-results/` side file, the validator reads that
+file and accepts it only if its bundle digest equals the one the transcript's
+preview shows.
+
 A v3 capsule declares its own roots (one docs root, any code roots, and a docs
 root without version control pinned by content hash only); `--repository`,
 when given, must be its docs root. The validator checks every root on disk,
