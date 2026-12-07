@@ -49,3 +49,6 @@ The repository decides; this list is what a v1 install usually left behind.
 
 Run `scripts/bin/harness doctor` until no `protocol_v1` note remains, then
 commit the migration as one change so it can be reviewed and reverted whole.
+Commit before running `$onboard-repository`: it reads documentation and its
+own skill files from the committed revision and stops while they have
+uncommitted changes.

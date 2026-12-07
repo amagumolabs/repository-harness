@@ -65,6 +65,18 @@ Read applicable instructions and the smallest repository map available. Record
 pre-existing dirt before doing anything else. If instructions conflict, follow
 the narrower instruction and report the conflict.
 
+The evidence bundle pins the docs root at its committed revision, so every
+proposed patch and every pinned skill file is read from that commit, not from
+the worktree. When the docs root is a Git repository and any agent-facing
+documentation (`AGENTS.md`, `CLAUDE.md`, files under `docs/`) or any file of
+this skill has tracked or untracked changes, stop after recording the
+boundary. Report those paths and ask the owner to commit or discard them, then
+rerun. Never commit, stash, or discard them yourself, and never build a patch
+from the commit while ignoring them: a patch built that way silently drops
+the uncommitted content or fails the skill pin. Other dirt is preserved and
+recorded as usual. A docs root without version control is pinned by content
+hash and has no such stop.
+
 When `.harness-core/manifest.json` exists and an installed managed file
 conflicts with `.harness-core/base/<path>`, treat the installed file as active
 instructions for the current run. For a correction proposal, verify the base
@@ -500,6 +512,10 @@ Apply only when the user approves the exact displayed patch wording.
     baseline commit without carrying this skill or other experimental files.
 11. Report changed files, validation evidence, remaining gaps, and the frozen
     prompt for a separate fresh-agent replay.
+12. Propose one documentation-only commit of the applied change in the docs
+    root: list the exact paths and give the commit message. Commit only on the
+    owner's explicit yes, and never in a code root. Say that the next
+    onboarding pass stops until this change is committed or discarded.
 
 When new choices appear during application, stop and return them for approval.
 
