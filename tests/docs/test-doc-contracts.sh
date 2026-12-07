@@ -40,6 +40,7 @@ current_files=(
   docs/decisions/0026-explicit-onboarding-skills-in-default-core.md
   docs/decisions/0027-end-protocol-v1-and-focus-repository-protocol.md
   docs/decisions/0028-authoritative-invariant-encoding.md
+  docs/decisions/0029-plans-epics-and-repository-layouts.md
   docs/research/application-legibility.md
   .github/ISSUE_TEMPLATE/real-world-example.md
 )
@@ -67,6 +68,8 @@ require docs/patterns/encoding-invariants.md '| Optional hook |'
 require docs/patterns/encoding-invariants.md '| CI |'
 require docs/patterns/encoding-invariants.md '| Branch protection |'
 require docs/decisions/0028-authoritative-invariant-encoding.md 'Only explicit user invocation activates it.'
+require docs/decisions/0029-plans-epics-and-repository-layouts.md 'Harness core stays workflow-neutral'
+require crates/harness/assets/docs/README.md '## Repository Layout'
 require docs/ARCHITECTURE.md 'one Rust binary'
 require README.md '## What We Prove'
 require README.md '## Protocol V1 End Of Life'

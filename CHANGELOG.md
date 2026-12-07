@@ -21,6 +21,10 @@
   Harness block, protocol-v1 leftovers, a missing `## Task Workflow` section
   and a missing `@AGENTS.md` import.
 - New `docs/product/migrating-from-protocol-v1.md`.
+- Decision 0029: plans, epics and repository layouts. The installed
+  `docs/README.md` names an optional `reference/` location and a `## Layout`
+  section of `AGENTS.md` for repositories whose docs and code do not share one
+  Git repository.
 - Harness core candidate: `harness-v0.2.0` (publication requires platform proof)
 
 ## 2026-08-13 - PR #66
