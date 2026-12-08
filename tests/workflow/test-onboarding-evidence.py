@@ -8,6 +8,7 @@ from pathlib import Path
 import subprocess
 import sys
 import tempfile
+import time
 import unittest
 
 
@@ -133,6 +134,31 @@ class OnboardingEvidenceTests(unittest.TestCase):
             [f"DOCS:local/{name}" for name in
              (".env", "credentials", "credentials.ini", "credentials.json")],
         )
+
+    def test_boundary_snapshot_proves_untouched_secret_files_and_catches_writes(self):
+        if os.name == "nt":
+            self.skipTest("status-change time is the creation time on Windows")
+        (self.root / ".gitignore").write_text("local/\n")
+        local = self.root / "local"
+        local.mkdir()
+        secret = local / ".env"
+        secret.write_text("TOKEN=one\n")
+        script = self.root / ".agents/skills/onboard-repository/scripts/snapshot_boundary.py"
+        command = [sys.executable, "-I", script, "--root", f"DOCS={self.root}"]
+        initial = self.run_command(command).stdout.strip()
+
+        def b2():
+            rows = json.loads(self.run_command(command + ["--initial", initial]).stdout)["boundary"]
+            return next(row for row in rows if row["id"] == "B2")
+
+        untouched = b2()
+        self.assertEqual(untouched["result"], "Pass")
+        self.assertIn("inode, size, mtime and ctime", " ".join(untouched["notes"]))
+        before = secret.stat()
+        time.sleep(0.01)
+        secret.write_text("TOKEN=one\n")
+        os.utime(secret, ns=(before.st_atime_ns, before.st_mtime_ns))
+        self.assertEqual(b2()["result"], "Fail")
 
     def test_no_backfill_roundtrip_creates_no_files(self):
         bundle = self.emit().stdout

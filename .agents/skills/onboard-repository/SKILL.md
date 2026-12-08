@@ -97,8 +97,10 @@ rows (`B1` to `B4`) ready for the emitter spec, naming what changed. Add notes
 for anything the script cannot see, such as a runtime manager other than
 Docker, and turn its row into **Unknown** when that manager is relevant. Do not
 replace the script with hand-written hashing commands. Secret-named files are
-compared by size and modification time only, without reading them, so their
-presence keeps `B2` **Unknown**; report that and do not probe them further.
+compared by inode, size, modification and status-change time, without reading
+them. On POSIX a write always changes the status-change time, so equal
+metadata is proof and `B2` can pass; on Windows their presence keeps `B2`
+**Unknown**. Do not probe them further.
 
 When `.harness-core/manifest.json` exists and an installed managed file
 conflicts with `.harness-core/base/<path>`, treat the installed file as active

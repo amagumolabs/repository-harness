@@ -14,7 +14,10 @@ prints the four boundary rows (B1 git, B2 ignored_or_managed, B3 runtime,
 B4 temporary_paths) ready for the emitter spec, with the components that
 changed. The script only reads: it writes no file and runs only read-only Git
 and process listings. Files whose names mark them as secrets are never opened;
-they are compared by size and modification time, which makes B2 Unknown.
+they are compared by inode, size, modification time and status-change time.
+On POSIX any write or replacement changes the status-change time, which
+user-space cannot set back, so equal metadata proves the file unchanged and B2
+can pass. On Windows that field is the creation time, so B2 stays Unknown.
 """
 
 from __future__ import annotations
@@ -64,7 +67,7 @@ def file_digest(path: Path, secrets: list[str], label: str) -> bytes:
     if is_secret(path.name):
         stat = path.stat()
         secrets.append(label)
-        return f"meta:{stat.st_size}:{stat.st_mtime_ns}".encode()
+        return f"meta:{stat.st_ino}:{stat.st_size}:{stat.st_mtime_ns}:{stat.st_ctime_ns}".encode()
     digest = hashlib.sha256()
     try:
         with path.open("rb") as handle:
@@ -185,9 +188,12 @@ def compare(initial: dict[str, Any], final: dict[str, Any]) -> list[dict[str, An
         if kind == "ignored_or_managed" and final["secret_files_by_metadata"]:
             secret_files = final["secret_files_by_metadata"]
             shown = ", ".join(secret_files[:5]) + (f" and {len(secret_files) - 5} more" if len(secret_files) > 5 else "")
-            row_notes.append("secret-named files compared by size and mtime only, content not read: " + shown)
-            if result == "Pass":
-                result = "Unknown"
+            if os.name == "nt":
+                row_notes.append("secret-named files compared by size and mtime only, content not read: " + shown)
+                if result == "Pass":
+                    result = "Unknown"
+            else:
+                row_notes.append("secret-named files compared by inode, size, mtime and ctime, content not read: " + shown)
         rows.append({
             "id": f"B{index}", "kind": kind, "initial_evidence_sha256": first,
             "final_evidence_sha256": last, "result": result, "notes": row_notes,
