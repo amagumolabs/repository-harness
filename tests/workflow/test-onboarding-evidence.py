@@ -115,6 +115,25 @@ class OnboardingEvidenceTests(unittest.TestCase):
         digest = hashlib.sha256(inner.encode()).hexdigest()
         return f"<!-- ONBOARDING_EVIDENCE_BUNDLE_V2:BEGIN sha256={digest} -->\n{inner}{BUNDLE_END}\n"
 
+    def test_boundary_snapshot_reads_package_code_named_like_credentials(self):
+        (self.root / ".gitignore").write_text("node_modules/\nlocal/\n")
+        package = self.root / "node_modules/@scope/types/dist"
+        package.mkdir(parents=True)
+        (package / "credentials.js").write_text("export {};\n")
+        (package / "credentials.d.ts").write_text("export {};\n")
+        local = self.root / "local"
+        local.mkdir()
+        for name in ("credentials", "credentials.json", ".env", "credentials.ini"):
+            (local / name).write_text("secret\n")
+        script = self.root / ".agents/skills/onboard-repository/scripts/snapshot_boundary.py"
+        result = self.run_command([sys.executable, "-I", script, "--root", f"DOCS={self.root}"])
+        secrets = json.loads(result.stdout)["secret_files_by_metadata"]
+        self.assertEqual(
+            sorted(secrets),
+            [f"DOCS:local/{name}" for name in
+             (".env", "credentials", "credentials.ini", "credentials.json")],
+        )
+
     def test_no_backfill_roundtrip_creates_no_files(self):
         bundle = self.emit().stdout
         self.assertNotIn("<!-- ONBOARDING_PATCH:", bundle)

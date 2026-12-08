@@ -34,6 +34,12 @@ SECRET_PATTERNS = (
     ".env", ".env.*", "*.pem", "*.key", "*.p12", "*.pfx", "id_rsa*", "id_ed25519*",
     "id_ecdsa*", "credentials*", "*.keystore", "*.jks", ".npmrc", ".pypirc", ".netrc",
 )
+# A `credentials*` name with one of these suffixes is program code, such as
+# `credentials.js` or `credentials.d.ts` in an installed package, not a secret.
+CODE_SUFFIXES = (
+    ".js", ".mjs", ".cjs", ".jsx", ".ts", ".mts", ".cts", ".tsx", ".map",
+    ".py", ".pyi", ".rb", ".go", ".java", ".kt", ".rs", ".php", ".cs", ".swift",
+)
 CHUNK = 1 << 20
 
 
@@ -47,6 +53,8 @@ def git(root: Path, *args: str) -> bytes:
 
 
 def is_secret(name: str) -> bool:
+    if fnmatch.fnmatch(name, "credentials*") and name.endswith(CODE_SUFFIXES):
+        return False
     return any(fnmatch.fnmatch(name, pattern) for pattern in SECRET_PATTERNS)
 
 
