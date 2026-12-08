@@ -185,6 +185,9 @@ impl CoreDistributionPort for EmbeddedCoreDistribution {
         Ok(CoreDistribution {
             version: env!("CARGO_PKG_VERSION").to_owned(),
             files,
+            claude_block: Some(
+                include_str!("../../../../scripts/claude-harness-block.md").to_owned(),
+            ),
         })
     }
 }

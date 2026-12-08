@@ -361,6 +361,14 @@ where
             }
         }
 
+        if let Some((path, content)) = self.claude_block_refresh(root, distribution)? {
+            changes.push(PlannedFileChange {
+                path: path.clone(),
+                kind: FileChangeKind::Update,
+            });
+            mutations.push(WorkspaceMutation::Write { path, content });
+        }
+
         Ok(UpdatePlan {
             changes,
             conflicts,
@@ -368,6 +376,36 @@ where
             mutations,
             frozen_files,
         })
+    }
+
+    /// Plans the refresh of the marked Harness block in `CLAUDE.md`.
+    ///
+    /// `CLAUDE.md` is not a managed core file: the installer writes it, and a
+    /// repository may opt out, symlink it, or edit around the block. An update
+    /// therefore only replaces one well-formed marked block, inside a regular
+    /// UTF-8 file, when it differs from this release. Anything else is left
+    /// alone; `doctor` reports a stale block.
+    fn claude_block_refresh(
+        &self,
+        root: &Path,
+        distribution: &CoreDistribution,
+    ) -> Result<Option<(crate::domain::RelativePath, Vec<u8>)>, ApplicationError> {
+        let Some(block) = distribution.claude_block.as_deref() else {
+            return Ok(None);
+        };
+        let path = crate::domain::RelativePath::parse("CLAUDE.md")?;
+        if distribution.files.iter().any(|file| file.path == path)
+            || self.state.validate_managed_path(root, &path).is_err()
+        {
+            return Ok(None);
+        }
+        let Ok(Some(local)) = self.state.read_workspace_file(root, &path) else {
+            return Ok(None);
+        };
+        let Ok(text) = String::from_utf8(local) else {
+            return Ok(None);
+        };
+        Ok(replace_harness_block(&text, block).map(|next| (path, next.into_bytes())))
     }
 
     fn finish_update(
@@ -590,9 +628,25 @@ where
                 ),
             });
         }
-        let imports_agents = self
-            .read_text(root, "CLAUDE.md")?
+        let claude = self.read_text(root, "CLAUDE.md")?;
+        let imports_agents = claude
+            .as_deref()
             .is_some_and(|text| text.lines().any(|line| line.trim() == "@AGENTS.md"));
+        let claude_block = self
+            .distribution
+            .current()
+            .ok()
+            .and_then(|distribution| distribution.claude_block);
+        let stale_claude_block = match (claude.as_deref(), claude_block.as_deref()) {
+            (Some(text), Some(block)) => replace_harness_block(text, block).is_some(),
+            _ => false,
+        };
+        if stale_claude_block {
+            notices.push(DoctorNotice {
+                name: "claude_block".to_owned(),
+                detail: "the Harness block in CLAUDE.md differs from this release; run `harness update` or rerun the installer to refresh it".to_owned(),
+            });
+        }
         if !imports_agents {
             notices.push(DoctorNotice {
                 name: "claude_import".to_owned(),
@@ -709,6 +763,27 @@ pub enum ApplicationError {
     Port(#[from] PortError),
     #[error(transparent)]
     Domain(#[from] crate::domain::DomainError),
+}
+
+/// Returns `text` with its single marked Harness block replaced by `block`,
+/// or `None` when the markers are missing, repeated, out of order, or the
+/// block is already current.
+fn replace_harness_block(text: &str, block: &str) -> Option<String> {
+    const BEGIN: &str = "<!-- HARNESS:BEGIN -->";
+    const END: &str = "<!-- HARNESS:END -->";
+    if text.matches(BEGIN).count() != 1 || text.matches(END).count() != 1 {
+        return None;
+    }
+    let start = text.find(BEGIN)?;
+    let end = text.find(END)? + END.len();
+    if end <= start {
+        return None;
+    }
+    let block = block.trim_end_matches(['\r', '\n']);
+    if &text[start..end] == block {
+        return None;
+    }
+    Some(format!("{}{}{}", &text[..start], block, &text[end..]))
 }
 
 fn harness_block(text: &str) -> Option<String> {
@@ -853,6 +928,7 @@ mod tests {
                 content: content.to_vec(),
                 hash: ContentHash::parse("a".repeat(64)).unwrap(),
             }],
+            claude_block: None,
         }
     }
 

@@ -109,9 +109,12 @@ scripts/bin/harness update
 
 The updater stores the exact upstream base under `.harness-core/`, performs a
 three-way merge, backs up changed files, and activates the result
-transactionally. `doctor` also prints `note` lines (never failures) for a stale
-Harness block, protocol-v1 leftovers, a missing `## Task Workflow` section, or
-a missing Claude Code import.
+transactionally. `CLAUDE.md` is not a managed file, but when it holds one
+well-formed marked Harness block (in a regular file, not a symlink) the update
+refreshes that block in the same transaction and leaves the rest of the file
+alone. `doctor` also prints `note` lines (never failures) for a stale Harness
+block in `AGENTS.md` or `CLAUDE.md`, protocol-v1 leftovers, a missing
+`## Task Workflow` section, or a missing Claude Code import.
 
 `update` reads the latest release from GitHub, so it needs network access to
 the published repository. Offline, or before a release is public, rerun the

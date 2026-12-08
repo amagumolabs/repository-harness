@@ -65,6 +65,10 @@ pub struct DistributionFile {
 pub struct CoreDistribution {
     pub version: String,
     pub files: Vec<DistributionFile>,
+    /// The marked Harness block of `CLAUDE.md`. The file itself is not a
+    /// managed core file, but an update refreshes this block where a
+    /// repository already carries it.
+    pub claude_block: Option<String>,
 }
 
 impl CoreDistribution {

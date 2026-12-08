@@ -330,6 +330,110 @@ fn existing_state_gitignore_is_augmented_without_losing_custom_rules() {
     assert!(ignore.contains("/update-candidate/"));
 }
 
+const OLD_CLAUDE_BLOCK: &str =
+    "<!-- HARNESS:BEGIN -->\n## Harness\n\nold wording\n<!-- HARNESS:END -->\n";
+const NEW_CLAUDE_BLOCK: &str =
+    "<!-- HARNESS:BEGIN -->\n## Harness\n\nnew wording\n<!-- HARNESS:END -->\n";
+
+#[test]
+fn update_refreshes_the_claude_block_and_keeps_the_rest_of_the_file() {
+    let root = tempfile::tempdir().unwrap();
+    let files: &[(&str, &[u8])] = &[("docs/WORKFLOW.md", b"one\n")];
+    application_with_claude_block("1.0.0", files, Some(OLD_CLAUDE_BLOCK))
+        .install(root.path(), false)
+        .unwrap();
+    let claude = root.path().join("CLAUDE.md");
+    let original = format!("# Project Rules\n\n{OLD_CLAUDE_BLOCK}\n## Local\n\nkeep me\n");
+    fs::write(&claude, &original).unwrap();
+
+    let next = application_with_claude_block("2.0.0", files, Some(NEW_CLAUDE_BLOCK));
+    let doctor = next.doctor(root.path()).unwrap();
+    assert!(doctor
+        .notices
+        .iter()
+        .any(|notice| notice.name == "claude_block"));
+
+    let preview = next.update(root.path(), true).unwrap();
+    assert!(preview
+        .changes
+        .iter()
+        .any(|change| change.path.as_str() == "CLAUDE.md"));
+    assert_eq!(fs::read_to_string(&claude).unwrap(), original);
+
+    let applied = next.update(root.path(), false).unwrap();
+    assert!(applied.applied);
+    assert_eq!(
+        fs::read_to_string(&claude).unwrap(),
+        format!("# Project Rules\n\n{NEW_CLAUDE_BLOCK}\n## Local\n\nkeep me\n")
+    );
+    assert_eq!(
+        fs::read_to_string(
+            root.path()
+                .join(applied.backup_path.unwrap())
+                .join("files/CLAUDE.md")
+        )
+        .unwrap(),
+        original
+    );
+    assert!(!next
+        .doctor(root.path())
+        .unwrap()
+        .notices
+        .iter()
+        .any(|notice| notice.name == "claude_block"));
+    let again = next.update(root.path(), true).unwrap();
+    assert!(!again
+        .changes
+        .iter()
+        .any(|change| change.path.as_str() == "CLAUDE.md"));
+}
+
+#[test]
+fn update_leaves_a_claude_file_without_one_clean_block_alone() {
+    let root = tempfile::tempdir().unwrap();
+    let files: &[(&str, &[u8])] = &[("docs/WORKFLOW.md", b"one\n")];
+    application_with_claude_block("1.0.0", files, Some(OLD_CLAUDE_BLOCK))
+        .install(root.path(), false)
+        .unwrap();
+    let claude = root.path().join("CLAUDE.md");
+    let next = application_with_claude_block("2.0.0", files, Some(NEW_CLAUDE_BLOCK));
+    for content in [
+        "# Project Rules\n\nno block here\n".to_owned(),
+        format!("{OLD_CLAUDE_BLOCK}{OLD_CLAUDE_BLOCK}"),
+        "<!-- HARNESS:END -->\n<!-- HARNESS:BEGIN -->\n".to_owned(),
+    ] {
+        fs::write(&claude, &content).unwrap();
+        let preview = next.update(root.path(), true).unwrap();
+        assert!(!preview
+            .changes
+            .iter()
+            .any(|change| change.path.as_str() == "CLAUDE.md"));
+    }
+    fs::write(&claude, "no block\n").unwrap();
+    let applied = next.update(root.path(), false).unwrap();
+    assert!(applied.applied);
+    assert_eq!(fs::read_to_string(&claude).unwrap(), "no block\n");
+}
+
+#[cfg(unix)]
+#[test]
+fn update_does_not_follow_a_symlinked_claude_file() {
+    let root = tempfile::tempdir().unwrap();
+    let files: &[(&str, &[u8])] = &[("docs/WORKFLOW.md", b"one\n")];
+    application_with_claude_block("1.0.0", files, Some(OLD_CLAUDE_BLOCK))
+        .install(root.path(), false)
+        .unwrap();
+    let target = root.path().join("RULES.md");
+    fs::write(&target, OLD_CLAUDE_BLOCK).unwrap();
+    std::os::unix::fs::symlink("RULES.md", root.path().join("CLAUDE.md")).unwrap();
+
+    let applied = application_with_claude_block("2.0.0", files, Some(NEW_CLAUDE_BLOCK))
+        .update(root.path(), false)
+        .unwrap();
+    assert!(applied.applied);
+    assert_eq!(fs::read_to_string(&target).unwrap(), OLD_CLAUDE_BLOCK);
+}
+
 fn application(
     version: &str,
     content: &[u8],
@@ -340,6 +444,14 @@ fn application(
 fn application_with_files(
     version: &str,
     files: &[(&str, &[u8])],
+) -> CoreApplication<DistributionFixture, FileSystemInstallationState, GitThreeWayMerge> {
+    application_with_claude_block(version, files, None)
+}
+
+fn application_with_claude_block(
+    version: &str,
+    files: &[(&str, &[u8])],
+    claude_block: Option<&str>,
 ) -> CoreApplication<DistributionFixture, FileSystemInstallationState, GitThreeWayMerge> {
     CoreApplication::new(
         DistributionFixture(CoreDistribution {
@@ -352,6 +464,7 @@ fn application_with_files(
                     hash: ContentHash::parse(format!("{:x}", Sha256::digest(content))).unwrap(),
                 })
                 .collect(),
+            claude_block: claude_block.map(str::to_owned),
         }),
         FileSystemInstallationState,
         GitThreeWayMerge,
