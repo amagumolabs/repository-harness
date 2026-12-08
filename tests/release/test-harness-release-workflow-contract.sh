@@ -26,6 +26,9 @@ promotion_line=$(grep -n 'Promote proven source to immutable tag' "$release" | c
 [[ -n "$inventory_line" && "$inventory_line" -lt "$promotion_line" ]]
 grep -Fq 'scripts/verify-harness-release-assets.sh dist' "$release"
 grep -Fq 'test "$(gh release view "$RELEASE_TAG"' "$release"
+pointer_line=$(grep -n 'dist/harness-release-tag' "$release" | cut -d: -f1)
+[[ -n "$pointer_line" && "$inventory_line" -lt "$pointer_line" && "$pointer_line" -lt "$promotion_line" ]]
+grep -Fq -- "--jq '.assets | length')\" -eq 11" "$release"
 ! grep -Fq -- '--clobber' "$release"
 ! grep -Eq '^  push:' "$release"
 ! grep -Fq 'git tag ' "$release"

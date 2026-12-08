@@ -593,13 +593,30 @@ read_harness_release_tag() {
   if [ "$SOURCE_MODE" = "local" ]; then
     [ -f "$SOURCE_ROOT/$tag_file" ] &&
       tag="$(awk 'NF && $1 !~ /^#/ { print $1; exit }' "$SOURCE_ROOT/$tag_file")"
-  else
+  elif [ -n "${HARNESS_CORE_SOURCE_BASE_URL:-}" ]; then
+    # An explicit source names its own release pointer.
     local tag_tmp
     tag_tmp="$(mktemp)"
     if curl -fsSL "$CORE_SOURCE_BASE_URL/$tag_file" -o "$tag_tmp" 2>/dev/null; then
       tag="$(awk 'NF && $1 !~ /^#/ { print $1; exit }' "$tag_tmp")"
     fi
     rm -f "$tag_tmp"
+  else
+    # The default source reads the pointer from the latest published release,
+    # never from main: main names a new release before its binaries exist.
+    local tag_tmp latest_url
+    tag_tmp="$(mktemp)"
+    if curl -fsSL "$CORE_LATEST_RELEASE_URL/download/$(basename "$tag_file")" -o "$tag_tmp" 2>/dev/null; then
+      tag="$(awk 'NF && $1 !~ /^#/ { print $1; exit }' "$tag_tmp")"
+    fi
+    rm -f "$tag_tmp"
+    if [ -z "$tag" ]; then
+      # Releases published before the pointer asset existed: follow the redirect.
+      latest_url="$(curl -fsSL -o /dev/null -w '%{url_effective}' "$CORE_LATEST_RELEASE_URL" 2>/dev/null || true)"
+      case "$latest_url" in
+        */releases/tag/harness-v*) tag="${latest_url##*/releases/tag/}" ;;
+      esac
+    fi
   fi
   [ -n "$tag" ] || fail "Harness core release tag is missing"
   printf '%s\n' "$tag"
@@ -924,6 +941,8 @@ SOURCE_BASE_URL="${HARNESS_SOURCE_BASE_URL:-https://raw.githubusercontent.com/am
 SOURCE_BASE_URL="${SOURCE_BASE_URL%/}"
 CORE_SOURCE_BASE_URL="${HARNESS_CORE_SOURCE_BASE_URL:-https://raw.githubusercontent.com/amagumolabs/repository-harness/main}"
 CORE_SOURCE_BASE_URL="${CORE_SOURCE_BASE_URL%/}"
+CORE_LATEST_RELEASE_URL="${HARNESS_CORE_LATEST_RELEASE_URL:-https://github.com/amagumolabs/repository-harness/releases/latest}"
+CORE_LATEST_RELEASE_URL="${CORE_LATEST_RELEASE_URL%/}"
 PAYLOAD_MANIFEST="scripts/harness-install-files.txt"
 ENGINEERING_WISDOM_PAYLOAD_MANIFEST="scripts/engineering-wisdom-install-files.txt"
 

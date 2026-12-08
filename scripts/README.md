@@ -24,7 +24,10 @@ install or update. They do not contain a database or compatibility profile.
 
 - `build-harness-release.sh`: build one platform artifact and checksum.
 - `harness-release-changed.sh`: classify changes that require a core release.
-- `harness-release-tag`: current core release pointer.
+- `harness-release-tag`: core release pointer of this source. Each release
+  also publishes it as an asset; the default installers and `harness update`
+  read the asset of the latest published release, so a pointer bumped on main
+  before its binaries exist is never followed.
 - `verify-harness-release-identity.sh`: pretag and published-source identity
   guard.
 - `verify-harness-release-assets.sh`: exact cross-platform asset inventory.

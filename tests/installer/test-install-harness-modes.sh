@@ -212,6 +212,28 @@ HARNESS_CORE_CLI_PLATFORM=fixture-core \
   "$remote_installer" --directory "$remote" --yes >"$temp/remote.out"
 [[ -x "$remote/scripts/bin/harness" && -f "$remote/.harness-core/manifest.json" ]]
 
+# Without an explicit core source, the release pointer comes from the latest
+# published release, never from main, which may name an unbuilt release.
+latest_release="$temp/latest-release"
+mkdir -p "$latest_release/download"
+printf 'harness-v%s\n' "$harness_core_version" >"$latest_release/download/harness-release-tag"
+HARNESS_SOURCE_BASE_URL="file://$root" \
+HARNESS_CORE_LATEST_RELEASE_URL="file://$latest_release" \
+HARNESS_CORE_CLI_BASE_URL="file://$core_assets" \
+HARNESS_CORE_CLI_PLATFORM=fixture-core \
+  "$remote_installer" --directory "$temp/latest-pointer" --yes >"$temp/latest-pointer.out"
+[[ -x "$temp/latest-pointer/scripts/bin/harness" ]]
+rm "$latest_release/download/harness-release-tag"
+if HARNESS_SOURCE_BASE_URL="file://$root" \
+  HARNESS_CORE_LATEST_RELEASE_URL="file://$latest_release" \
+  HARNESS_CORE_CLI_BASE_URL="file://$core_assets" \
+  HARNESS_CORE_CLI_PLATFORM=fixture-core \
+  "$remote_installer" --directory "$temp/no-pointer" --yes >"$temp/no-pointer.out" 2>&1; then
+  echo 'installer unexpectedly installed without a published release pointer' >&2
+  exit 1
+fi
+grep -Fq 'Harness core release tag is missing' "$temp/no-pointer.out"
+
 bad_assets="$temp/bad-core-assets"
 mkdir -p "$bad_assets"
 cp "$harness_core_binary" "$bad_assets/harness-fixture-core"

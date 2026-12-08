@@ -243,12 +243,29 @@ function Get-HarnessReleaseTag {
         if (!(Test-Path $path)) { Fail "Harness core release tag is missing: $path" }
         return ((Get-Content -LiteralPath $path | Where-Object { $_ -match "\S" -and $_ -notmatch "^\s*#" } | Select-Object -First 1) -as [string]).Trim()
     }
-    try {
-        $text = Read-RemoteText "$script:CoreSourceBaseUrl/scripts/harness-release-tag"
-        return (($text -split "`n" | Where-Object { $_ -match "\S" -and $_ -notmatch "^\s*#" } | Select-Object -First 1) -as [string]).Trim()
-    } catch {
-        Fail "Harness core release tag is missing"
+    if ($env:HARNESS_CORE_SOURCE_BASE_URL) {
+        # An explicit source names its own release pointer.
+        try {
+            $text = Read-RemoteText "$script:CoreSourceBaseUrl/scripts/harness-release-tag"
+            return (($text -split "`n" | Where-Object { $_ -match "\S" -and $_ -notmatch "^\s*#" } | Select-Object -First 1) -as [string]).Trim()
+        } catch {
+            Fail "Harness core release tag is missing"
+        }
     }
+    # The default source reads the pointer from the latest published release,
+    # never from main: main names a new release before its binaries exist.
+    try {
+        $text = Read-RemoteText "$script:CoreLatestReleaseUrl/download/harness-release-tag"
+        $tag = (($text -split "`n" | Where-Object { $_ -match "\S" -and $_ -notmatch "^\s*#" } | Select-Object -First 1) -as [string])
+        if ($tag) { return $tag.Trim() }
+    } catch {}
+    # Releases published before the pointer asset existed: follow the redirect.
+    try {
+        $response = Invoke-WebRequest -UseBasicParsing -Uri $script:CoreLatestReleaseUrl
+        $final = if ($response.BaseResponse.ResponseUri) { $response.BaseResponse.ResponseUri.AbsoluteUri } else { $response.BaseResponse.RequestMessage.RequestUri.AbsoluteUri }
+        if ($final -match "/releases/tag/(harness-v[^/?#]+)$") { return $Matches[1] }
+    } catch {}
+    Fail "Harness core release tag is missing"
 }
 
 function Merge-CoreGitignore([string]$Target) {
@@ -382,6 +399,7 @@ $script:Skipped = 0
 $script:Source = Get-SourceMode
 $script:SourceBaseUrl = if ($env:HARNESS_SOURCE_BASE_URL) { $env:HARNESS_SOURCE_BASE_URL.TrimEnd("/") } else { "https://raw.githubusercontent.com/amagumolabs/repository-harness/main" }
 $script:CoreSourceBaseUrl = if ($env:HARNESS_CORE_SOURCE_BASE_URL) { $env:HARNESS_CORE_SOURCE_BASE_URL.TrimEnd("/") } else { "https://raw.githubusercontent.com/amagumolabs/repository-harness/main" }
+$script:CoreLatestReleaseUrl = if ($env:HARNESS_CORE_LATEST_RELEASE_URL) { $env:HARNESS_CORE_LATEST_RELEASE_URL.TrimEnd("/") } else { "https://github.com/amagumolabs/repository-harness/releases/latest" }
 $script:PayloadManifest = "scripts/harness-install-files.txt"
 $script:EngineeringWisdomPayloadManifest = "scripts/engineering-wisdom-install-files.txt"
 $script:TargetDir = Resolve-TargetPath $Directory

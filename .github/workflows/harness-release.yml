@@ -158,6 +158,8 @@ jobs:
           for checksum in *.sha256; do
             if command -v shasum >/dev/null 2>&1; then shasum -a 256 -c "$checksum"; else sha256sum -c "$checksum"; fi
           done
+      - name: Add the release pointer asset
+        run: printf '%s\n' "$RELEASE_TAG" > dist/harness-release-tag
       - name: Configure Git author
         run: |
           git config user.name "github-actions[bot]"
@@ -173,4 +175,4 @@ jobs:
           gh release create "$RELEASE_TAG" dist/harness-* \
             --repo "$GITHUB_REPOSITORY" --verify-tag --title "$RELEASE_TAG" \
             --notes "Harness core $RELEASE_TAG from $SOURCE_SHA; proof run $PROOF_RUN."
-          test "$(gh release view "$RELEASE_TAG" --repo "$GITHUB_REPOSITORY" --json assets --jq '.assets | length')" -eq 10
+          test "$(gh release view "$RELEASE_TAG" --repo "$GITHUB_REPOSITORY" --json assets --jq '.assets | length')" -eq 11

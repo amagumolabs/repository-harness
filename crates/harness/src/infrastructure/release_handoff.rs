@@ -8,8 +8,10 @@ use sha2::{Digest, Sha256};
 
 use crate::application::{CandidateExit, CandidateRequest, PortError, UpdateCandidatePort};
 
+// The pointer is an asset of the latest published release, so it never names
+// a release whose binaries are still being built.
 const RELEASE_TAG_URL: &str =
-    "https://raw.githubusercontent.com/amagumolabs/repository-harness/main/scripts/harness-release-tag";
+    "https://github.com/amagumolabs/repository-harness/releases/latest/download/harness-release-tag";
 const RELEASE_DOWNLOAD_ROOT: &str =
     "https://github.com/amagumolabs/repository-harness/releases/download";
 
