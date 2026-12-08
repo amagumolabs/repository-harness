@@ -1,5 +1,18 @@
 # Changelog
 
+## 2026-12-08 - harness-v0.2.3
+
+- Installer and updater: the release pointer is read from the latest
+  published release (`releases/latest/download/harness-release-tag`, a new
+  release asset) instead of `scripts/harness-release-tag` on main, which
+  named a new release before its binaries existed and made installs fail
+  with 404 while a release was building. The installers fall back to the
+  `releases/latest` redirect for releases published before the asset.
+- Onboarding: `snapshot_boundary.py` compares secret-named files by inode,
+  size, mtime and ctime. On POSIX a write always changes ctime, so an
+  untouched `.env` now lets the B2 boundary row pass instead of keeping it
+  Unknown; Windows keeps Unknown.
+
 ## 2026-12-08 - harness-v0.2.2
 
 - Updater: `harness update` refreshes the marked Harness block of `CLAUDE.md`
