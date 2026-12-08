@@ -1,5 +1,19 @@
 # Changelog
 
+## 2026-12-08 - harness-v0.2.2
+
+- Updater: `harness update` refreshes the marked Harness block of `CLAUDE.md`
+  in the same backed-up transaction as the managed files, so the block no
+  longer stays at the installed release's wording. Only one well-formed block
+  in a regular file is replaced; a symlinked `CLAUDE.md`, a file without the
+  block, or repeated markers are left alone.
+- `harness doctor` prints a `claude_block` note when the `CLAUDE.md` Harness
+  block differs from the release.
+- Onboarding: `snapshot_boundary.py` no longer treats program code named
+  `credentials*` (such as `credentials.js` or `credentials.d.ts` in
+  `node_modules`) as secret files, which had made the B2 boundary row Unknown
+  for any repository with those packages installed.
+
 ## 2026-12-07 - harness-v0.2.1
 
 - Onboarding: `snapshot_boundary.py` captures the git, ignored, runtime and
